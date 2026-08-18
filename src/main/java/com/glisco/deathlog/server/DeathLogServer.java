@@ -17,6 +17,7 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.level.ServerPlayer;
@@ -98,12 +99,12 @@ public class DeathLogServer implements DedicatedServerModInitializer {
     }
 
     private static Predicate<CommandSourceStack> hasPermission(String node) {
-        return DeathLogCommon.usePermissions() ? me.lucko.fabric.api.permissions.v0.Permissions.require(node, 4)
+        return DeathLogCommon.usePermissions() ? me.lucko.fabric.api.permissions.v0.Permissions.require(node, PermissionLevel.OWNERS)
                 : source -> source.permissions().hasPermission(Permissions.COMMANDS_OWNER);
     }
 
     public static boolean hasPermission(ServerPlayer player, String node) {
-        return DeathLogCommon.usePermissions() ? me.lucko.fabric.api.permissions.v0.Permissions.check(player, node, 4)
+        return DeathLogCommon.usePermissions() ? me.lucko.fabric.api.permissions.v0.Permissions.check(player, node, PermissionLevel.OWNERS)
                 : player.permissions().hasPermission(Permissions.COMMANDS_OWNER);
     }
 
