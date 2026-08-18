@@ -6,12 +6,12 @@ import io.wispforest.endec.SerializationContext;
 import io.wispforest.owo.serialization.RegistriesAttribute;
 import io.wispforest.owo.serialization.format.nbt.NbtDeserializer;
 import io.wispforest.owo.serialization.format.nbt.NbtSerializer;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.registry.DynamicRegistryManager;
-import net.minecraft.util.Util;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.Util;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -29,22 +29,22 @@ public abstract class BaseDeathLogStorage implements DeathLogStorage {
 
     private boolean errored = false;
 
-    private final DynamicRegistryManager registries;
+    private final RegistryAccess registries;
 
-    protected BaseDeathLogStorage(DynamicRegistryManager registries) {
+    protected BaseDeathLogStorage(RegistryAccess registries) {
         this.registries = registries;
     }
 
-    protected CompletableFuture<List<DeathInfo>> load(DynamicRegistryManager registries, File file) {
+    protected CompletableFuture<List<DeathInfo>> load(RegistryAccess registries, File file) {
         final var future = new CompletableFuture<List<DeathInfo>>();
-        Util.getIoWorkerExecutor().submit(() -> {
+        Util.ioPool().submit(() -> {
             if (errored) {
                 LOGGER.warn("Attempted to load DeathLog database even though disk operations are disabled");
                 future.complete(null);
                 return;
             }
 
-            NbtCompound deathNbt;
+            CompoundTag deathNbt;
 
             if (file.exists()) {
                 try {
@@ -68,11 +68,11 @@ public abstract class BaseDeathLogStorage implements DeathLogStorage {
                     return;
                 }
             } else {
-                deathNbt = new NbtCompound();
+                deathNbt = new CompoundTag();
             }
 
             final var list = new ArrayList<DeathInfo>();
-            final NbtList infoList = deathNbt.getList("Deaths", NbtElement.COMPOUND_TYPE);
+            final ListTag infoList = deathNbt.getList("Deaths", Tag.TAG_COMPOUND);
             try {
                 for (int i = 0; i < infoList.size(); i++) {
                     list.add(DeathInfo.ENDEC.decodeFully(
@@ -91,16 +91,16 @@ public abstract class BaseDeathLogStorage implements DeathLogStorage {
         return future;
     }
 
-    protected void save(DynamicRegistryManager registries, File file, List<DeathInfo> listIn) {
+    protected void save(RegistryAccess registries, File file, List<DeathInfo> listIn) {
         final var list = ImmutableList.copyOf(listIn);
-        Util.getIoWorkerExecutor().submit(() -> {
+        Util.ioPool().submit(() -> {
             if (errored) {
                 LOGGER.warn("Attempted to save DeathLog database even though disk operations are disabled");
                 return;
             }
 
-            final NbtCompound deathNbt = new NbtCompound();
-            final NbtList infoList = new NbtList();
+            final CompoundTag deathNbt = new CompoundTag();
+            final ListTag infoList = new ListTag();
 
             list.forEach(deathInfo -> infoList.add(DeathInfo.ENDEC.encodeFully(
                     SerializationContext.attributes(RegistriesAttribute.of(registries)),
@@ -130,7 +130,7 @@ public abstract class BaseDeathLogStorage implements DeathLogStorage {
     }
 
     @Override
-    public DynamicRegistryManager registries() {
+    public RegistryAccess registries() {
         return this.registries;
     }
 }

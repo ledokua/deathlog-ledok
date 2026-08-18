@@ -8,16 +8,16 @@ import io.wispforest.endec.StructEndec;
 import io.wispforest.endec.impl.StructEndecBuilder;
 import io.wispforest.owo.serialization.RegistriesAttribute;
 import io.wispforest.owo.serialization.format.nbt.NbtEndec;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.inventory.Inventories;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.collection.DefaultedList;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.NonNullList;
 import org.jetbrains.annotations.Nullable;
 
 public class TrinketComponentProperty implements RestorableDeathInfoProperty {
@@ -30,14 +30,14 @@ public class TrinketComponentProperty implements RestorableDeathInfoProperty {
             TrinketComponentProperty::new
     );
 
-    private final NbtCompound componentNbt;
-    private final DefaultedList<ItemStack> trinkets;
+    private final CompoundTag componentNbt;
+    private final NonNullList<ItemStack> trinkets;
 
     private TrinketComponentProperty(NbtWithRegistries nbt) {
         this.componentNbt = nbt.nbt;
 
-        this.trinkets = DefaultedList.ofSize(nbt.nbt.getList("Items", NbtElement.COMPOUND_TYPE).size(), ItemStack.EMPTY);
-        Inventories.readNbt(nbt.nbt, this.trinkets, nbt.registries);
+        this.trinkets = NonNullList.withSize(nbt.nbt.getList("Items", Tag.TAG_COMPOUND).size(), ItemStack.EMPTY);
+        ContainerHelper.loadAllItems(nbt.nbt, this.trinkets, nbt.registries);
     }
 
     @Override
@@ -46,39 +46,39 @@ public class TrinketComponentProperty implements RestorableDeathInfoProperty {
     }
 
     @Override
-    public Text formatted() {
-        return Text.translatable("deathlog.deathinfoproperty.trinket_component.value", trinkets.size());
+    public Component formatted() {
+        return Component.translatable("deathlog.deathinfoproperty.trinket_component.value", trinkets.size());
     }
 
     @Override
     public String toSearchableString() {
         StringBuilder builder = new StringBuilder();
-        trinkets.forEach(stack -> builder.append(stack.getName().getString()));
+        trinkets.forEach(stack -> builder.append(stack.getHoverName().getString()));
         return builder.toString();
     }
 
     @Override
-    public void restore(ServerPlayerEntity player) {
-        TrinketsApi.getTrinketComponent(player).get().readFromNbt(this.componentNbt, player.getRegistryManager());
+    public void restore(ServerPlayer player) {
+        TrinketsApi.getTrinketComponent(player).get().readFromNbt(this.componentNbt, player.registryAccess());
     }
 
-    public static void apply(DeathInfo info, PlayerEntity player) {
+    public static void apply(DeathInfo info, Player player) {
         final var trinketComponent = TrinketsApi.getTrinketComponent(player).get();
 
-        var nbt = new NbtCompound();
-        trinketComponent.writeToNbt(nbt, player.getRegistryManager());
+        var nbt = new CompoundTag();
+        trinketComponent.writeToNbt(nbt, player.registryAccess());
 
-        info.setProperty("trinket_component", new TrinketComponentProperty(new NbtWithRegistries(nbt, player.getRegistryManager())));
+        info.setProperty("trinket_component", new TrinketComponentProperty(new NbtWithRegistries(nbt, player.registryAccess())));
     }
 
-    private record NbtWithRegistries(NbtCompound nbt, @Nullable RegistryWrapper.WrapperLookup registries) {}
+    private record NbtWithRegistries(CompoundTag nbt, @Nullable HolderLookup.Provider registries) {}
 
     public static class Type extends DeathInfoPropertyType<TrinketComponentProperty> {
 
         public static final Type INSTANCE = new Type();
 
         private Type() {
-            super("deathlog.deathinfoproperty.trinket_component", Identifier.of("deathlog", "trinkets"));
+            super("deathlog.deathinfoproperty.trinket_component", ResourceLocation.fromNamespaceAndPath("deathlog", "trinkets"));
         }
 
         @Override
