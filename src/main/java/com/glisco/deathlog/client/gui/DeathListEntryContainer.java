@@ -2,6 +2,8 @@ package com.glisco.deathlog.client.gui;
 
 import io.wispforest.owo.ui.container.FlowLayout;
 import io.wispforest.owo.ui.core.*;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import io.wispforest.owo.ui.util.UISounds;
 import io.wispforest.owo.util.EventSource;
 import io.wispforest.owo.util.EventStream;
@@ -25,7 +27,7 @@ public class DeathListEntryContainer extends FlowLayout {
     }
 
     @Override
-    public void draw(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
+    public void draw(OwoUIGraphics context, int mouseX, int mouseY, float partialTicks, float delta) {
         super.draw(context, mouseX, mouseY, partialTicks, delta);
         if (this.selected) context.drawRectOutline(this.x, this.y, this.width, this.height, 0xFFAFAFAF);
     }
@@ -40,21 +42,22 @@ public class DeathListEntryContainer extends FlowLayout {
     }
 
     @Override
-    public boolean onMouseDown(double mouseX, double mouseY, int button) {
-        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            super.onMouseDown(mouseX, mouseY, button);
+    public boolean onMouseDown(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            super.onMouseDown(event, doubleClick);
 
             this.select();
             return true;
         } else {
-            return super.onMouseDown(mouseX, mouseY, button);
+            return super.onMouseDown(event, doubleClick);
         }
     }
 
     @Override
-    public boolean onKeyPress(int keyCode, int scanCode, int modifiers) {
-        boolean success = super.onKeyPress(keyCode, scanCode, modifiers);
+    public boolean onKeyPress(KeyEvent event) {
+        boolean success = super.onKeyPress(event);
 
+        final int keyCode = event.key();
         if (keyCode != GLFW.GLFW_KEY_ENTER && keyCode != GLFW.GLFW_KEY_SPACE && keyCode != GLFW.GLFW_KEY_KP_ENTER) {
             return success;
         }
@@ -76,12 +79,12 @@ public class DeathListEntryContainer extends FlowLayout {
     }
 
     @Override
-    public boolean canFocus(FocusSource source) {
+    public boolean canFocus(UIComponent.FocusSource source) {
         return true;
     }
 
     @Override
-    public void onFocusGained(FocusSource source) {
+    public void onFocusGained(UIComponent.FocusSource source) {
         super.onFocusGained(source);
         this.focused = true;
     }

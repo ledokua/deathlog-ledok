@@ -1,23 +1,16 @@
 package com.glisco.deathlog.client.gui;
 
-import com.glisco.deathlog.mixin.SystemToastAccessor;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.toast.SystemToast;
-import net.minecraft.client.toast.Toast;
-import net.minecraft.client.toast.ToastManager;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 public class DeathLogToast extends SystemToast {
 
-    public DeathLogToast(Type type, Text title, @Nullable Text description) {
-        super(type, title, description);
-    }
+    // 26.1 drives toast visibility off the id's display time instead of a
+    // draw-time check, so the old ten second lifetime lives here now
+    private static final SystemToastId DEATHLOG_ERROR = new SystemToastId(10000L);
 
-    @Override
-    public Visibility draw(DrawContext context, ToastManager manager, long startTime) {
-        super.draw(context, manager, startTime);
-        return startTime - ((SystemToastAccessor) this).deathlog_getStartTime() < 10000L ? Toast.Visibility.SHOW : Toast.Visibility.HIDE;
+    public DeathLogToast(Component title, @Nullable Component description) {
+        super(DEATHLOG_ERROR, title, description);
     }
 }

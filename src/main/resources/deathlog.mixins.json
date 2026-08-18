@@ -2,11 +2,10 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.glisco.deathlog.mixin",
-  "compatibilityLevel": "JAVA_8",
+  "compatibilityLevel": "JAVA_21",
   "client": [
     "ClientPlayNetworkHandlerMixin",
-    "MinecraftServerAccessor",
-    "SystemToastAccessor"
+    "MinecraftServerAccessor"
   ],
   "server": [
     "ServerPlayerEntityMixin"
