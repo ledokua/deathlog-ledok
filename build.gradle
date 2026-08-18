@@ -42,7 +42,7 @@ dependencies {
 processResources {
     def version = project.version
     inputs.property "version", version
-    filteringCharset "UTF-8"
+    filteringCharset = "UTF-8"
 
     filesMatching("fabric.mod.json") {
         expand "version": version
