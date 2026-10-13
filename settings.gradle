@@ -1,12 +1,12 @@
 pluginManagement {
     repositories {
-        maven {
-            name = 'Fabric'
-            url = 'https://maven.fabricmc.net/'
-        }
-        mavenCentral()
+        maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+        maven { name = 'NeoForged'; url = 'https://maven.neoforged.net/releases/' }
         gradlePluginPortal()
     }
 }
 
-rootProject.name = 'deathlog'
+rootProject.name = 'DeathsHelper_LD'
+include 'common'
+include 'fabric'
+include 'neoforge'

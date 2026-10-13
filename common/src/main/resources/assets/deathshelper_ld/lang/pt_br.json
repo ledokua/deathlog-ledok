@@ -1,0 +1,10 @@
+{
+  "deathshelper_ld.property.coordinates": "Posição",
+  "deathshelper_ld.property.dimension": "Dimensão",
+  "deathshelper_ld.property.location": "Local",
+  "deathshelper_ld.property.score": "Pontuação",
+  "deathshelper_ld.property.death_message": "Aviso de morte",
+  "deathshelper_ld.property.time_of_death": "Hora da morte",
+  "deathshelper_ld.property.trinkets": "Acessórios",
+  "key.deathshelper_ld.open_log": "Abrir registro de mortes"
+}

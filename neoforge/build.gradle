@@ -1,0 +1,91 @@
+// NeoForge glue: @Mod entrypoints, payload/lifecycle event bridging, Curios / permission compat.
+plugins {
+    id 'net.neoforged.moddev'
+}
+
+repositories {
+    maven {
+        name = "Curios"
+        url = "https://maven.theillusivec4.top"
+        content { includeGroup "top.theillusivec4.curios" }
+    }
+}
+
+base {
+    archivesName = "${rootProject.archives_base_name}-neoforge"
+}
+
+def commonSourceSet = project(':common').sourceSets.main
+
+neoForge {
+    version = rootProject.neoforge_version
+
+    runs {
+        client {
+            client()
+            gameDirectory = project.file('run')
+            // `-PquickPlay=<world>` boots straight into a singleplayer world (--args does not reach MDG runs).
+            if (project.hasProperty('quickPlay')) {
+                programArguments.addAll('--quickPlaySingleplayer', project.property('quickPlay').toString())
+            }
+            // `-Psmoke[=<world>]` runs the end-to-end check in common's SmokeHarness (world `test` by default), then quits.
+            if (project.hasProperty('smoke')) {
+                systemProperty 'deathshelper_ld.smoke', 'true'
+                programArguments.addAll('--quickPlaySingleplayer', project.property('smoke').toString() ?: 'test')
+            }
+            // `-PsmokeServer[=<address>]`: the same against a dedicated server (op the player there)
+            if (project.hasProperty('smokeServer')) {
+                systemProperty 'deathshelper_ld.smoke', 'true'
+                programArguments.addAll('--quickPlayMultiplayer', project.property('smokeServer').toString() ?: 'localhost')
+            }
+        }
+        server {
+            server()
+            gameDirectory = project.file('run-server')
+        }
+    }
+
+    mods {
+        deathshelper_ld {
+            sourceSet sourceSets.main
+            sourceSet commonSourceSet
+        }
+    }
+}
+
+// ModDevGradle's runServer does not forward stdin (Loom's does); scripted server tests need it.
+tasks.matching { it.name == 'runServer' }.configureEach { standardInput = System.in }
+
+dependencies {
+    compileOnly project(path: ':common', configuration: 'namedElements')
+    // Dev runtime classpath (FML finds mod jars on it) + jar-in-jar for the release jar. NeoForge keeps the
+    // newest copy if VectorLib is also installed standalone.
+    jarJar(implementation("net.ledok:VectorLib-neoforge:${rootProject.vectorlib_version}") { transitive = false })
+
+    // Optional: Curios slots are recorded and restored alongside the inventory when Curios is present.
+    compileOnly("top.theillusivec4.curios:curios-neoforge:${rootProject.curios_version}") { transitive = false }
+}
+
+processResources {
+    from commonSourceSet.resources
+    inputs.property "version", project.version
+    inputs.property "minecraft_version", rootProject.minecraft_version
+    inputs.property "neoforge_version", rootProject.neoforge_version
+    inputs.property "vectorlib_version", rootProject.vectorlib_version
+    filteringCharset "UTF-8"
+    filesMatching("META-INF/neoforge.mods.toml") {
+        expand "version": project.version,
+                "minecraft_version": rootProject.minecraft_version,
+                "neoforge_version": rootProject.neoforge_version,
+                "vectorlib_version": rootProject.vectorlib_version
+    }
+}
+
+jar {
+    from commonSourceSet.output.classesDirs
+    from(rootProject.file("LICENSE.txt")) { rename { "${it}_${rootProject.archives_base_name}" } }
+}
+
+sourcesJar {
+    from commonSourceSet.allSource
+}

@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "deathshelper_ld",
+  "version": "${version}",
+  "name": "DeathsHelper_LD",
+  "description": "Keeps a log of every death: position, death message, the whole inventory. Browse, search, copy and restore them in game; on servers operators can restore any player's death.",
+  "authors": [
+    "LeDok"
+  ],
+  "contributors": [
+    "glisco (original DeathLog)"
+  ],
+  "license": "MIT",
+  "icon": "assets/deathshelper_ld/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "net.ledok.deathshelperld.fabric.DeathsHelperLdFabric"
+    ],
+    "client": [
+      "net.ledok.deathshelperld.fabric.client.DeathsHelperLdFabricClient"
+    ],
+    "modmenu": [
+      "net.ledok.deathshelperld.fabric.client.DeathsHelperLdModMenu"
+    ]
+  },
+  "mixins": [
+    "deathshelper_ld.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}",
+    "java": ">=21",
+    "vectorlib": ">=${vectorlib_version}"
+  },
+  "suggests": {
+    "trinkets": ">=3.10.0"
+  }
+}

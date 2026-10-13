@@ -1,0 +1,97 @@
+// Fabric glue: entrypoints, Fabric API events and networking, Trinkets / permissions / Mod Menu compat.
+plugins {
+    id 'fabric-loom'
+}
+
+repositories {
+    maven { name = "TerraformersMC"; url = "https://maven.terraformersmc.com/releases/" }
+    maven {
+        name = "Modrinth"
+        url = "https://api.modrinth.com/maven"
+        content { includeGroup "maven.modrinth" }
+    }
+    maven {
+        name = "Ladysnake"
+        url = "https://maven.ladysnake.org/releases"
+        content { includeGroup "org.ladysnake.cardinal-components-api" }
+    }
+}
+
+base {
+    archivesName = "${rootProject.archives_base_name}-fabric"
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${rootProject.fabric_version}"
+
+    // Dev runtime + jar-in-jar for the release jar (one download for users; Fabric Loader keeps the newest
+    // copy if VectorLib is also installed standalone). The Fabric jar already carries VectorLib's common
+    // classes, hence not transitive.
+    modImplementation("net.ledok:VectorLib-fabric:${rootProject.vectorlib_version}") { transitive = false }
+    include "net.ledok:VectorLib-fabric:${rootProject.vectorlib_version}"
+
+    // Optional integrations; each activates only when its mod is present.
+    modCompileOnly("com.terraformersmc:modmenu:${rootProject.modmenu_version}") { transitive = false }
+    modLocalRuntime("com.terraformersmc:modmenu:${rootProject.modmenu_version}") { transitive = false }
+    modCompileOnly "me.lucko:fabric-permissions-api:${rootProject.permissions_api_version}"
+    // Cardinal Components is compile-time only because Trinkets' API types extend its interfaces; at
+    // runtime Trinkets bundles CCA itself (jar-in-jar).
+    modCompileOnly("maven.modrinth:trinkets:${rootProject.trinkets_version}") { transitive = false }
+    // dev runs only: Trinkets plus the CCA modules it needs outside a release pack
+    modLocalRuntime("maven.modrinth:trinkets:${rootProject.trinkets_version}") { transitive = false }
+    modLocalRuntime("org.ladysnake.cardinal-components-api:cardinal-components-base:${rootProject.cca_version}") { transitive = false }
+    modLocalRuntime("org.ladysnake.cardinal-components-api:cardinal-components-entity:${rootProject.cca_version}") { transitive = false }
+    modCompileOnly("org.ladysnake.cardinal-components-api:cardinal-components-base:${rootProject.cca_version}") { transitive = false }
+    modCompileOnly("org.ladysnake.cardinal-components-api:cardinal-components-entity:${rootProject.cca_version}") { transitive = false }
+
+    implementation project(path: ':common', configuration: 'namedElements')
+}
+
+loom {
+    runs {
+        client {
+            ideConfigGenerated = true
+            runDir = "run"
+            // `-Psmoke[=<world>]` runs the end-to-end check in common's SmokeHarness (world `test` by default), then quits.
+            if (project.hasProperty('smoke')) {
+                vmArg "-Ddeathshelper_ld.smoke=true"
+                programArgs "--quickPlaySingleplayer", project.property('smoke').toString() ?: "test"
+            }
+            // `-PsmokeServer[=<address>]`: the same against a dedicated server (op the player there)
+            if (project.hasProperty('smokeServer')) {
+                vmArg "-Ddeathshelper_ld.smoke=true"
+                programArgs "--quickPlayMultiplayer", project.property('smokeServer').toString() ?: "localhost"
+            }
+        }
+        server { ideConfigGenerated = true; runDir = "run-server" }
+    }
+}
+
+def commonSourceSet = project(':common').sourceSets.main
+
+processResources {
+    from commonSourceSet.resources
+    inputs.property "version", project.version
+    inputs.property "minecraft_version", rootProject.minecraft_version
+    inputs.property "loader_version", rootProject.loader_version
+    inputs.property "vectorlib_version", rootProject.vectorlib_version
+    filteringCharset "UTF-8"
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+                "minecraft_version": rootProject.minecraft_version,
+                "loader_version": rootProject.loader_version,
+                "vectorlib_version": rootProject.vectorlib_version
+    }
+}
+
+jar {
+    from commonSourceSet.output.classesDirs
+    from(rootProject.file("LICENSE.txt")) { rename { "${it}_${rootProject.archives_base_name}" } }
+}
+
+sourcesJar {
+    from commonSourceSet.allSource
+}

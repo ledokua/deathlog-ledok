@@ -1,0 +1,174 @@
+package net.ledok.deathshelperld.storage;
+
+import static net.ledok.deathshelperld.DeathsHelperLd.LOGGER;
+
+import net.ledok.deathshelperld.death_info.DeathInfo;
+import net.ledok.deathshelperld.death_info.SpecialPropertyProvider;
+import net.ledok.deathshelperld.death_info.properties.*;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
+import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * A log kept on disk: uncompressed NBT {@code {FormatRevision: 1, Deaths: [<DeathInfo>...]}}. Bump
+ * {@code FORMAT_REVISION} whenever the stored layout changes; files of another revision are refused and never
+ * overwritten.
+ */
+public abstract class BaseDeathLogStorage {
+
+    private static final int FORMAT_REVISION = 1;
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    // One writer thread: saves of the same file land in order, and never two at once.
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(runnable -> {
+        var thread = new Thread(runnable, "DeathsHelper IO");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private boolean errored = false;
+
+    private final RegistryAccess registries;
+
+    protected BaseDeathLogStorage(RegistryAccess registries) {
+        this.registries = registries;
+    }
+
+    /**
+     * Reads a log file: a missing file is an empty log, an unreadable or incompatible one is {@code null}
+     * (logged) — callers must then never save over it.
+     */
+    protected @Nullable List<DeathInfo> load(Path file) {
+        if (!Files.exists(file)) return new ArrayList<>();
+
+        CompoundTag deathNbt;
+        try {
+            deathNbt = NbtIo.read(file);
+        } catch (IOException | RuntimeException e) {
+            // damage past the root tag surfaces as ReportedNbtException / NbtAccounterException, not IOException
+            LOGGER.error("Failed to read death log {}", file, e);
+            return null;
+        }
+
+        if (deathNbt == null || deathNbt.getInt("FormatRevision") != FORMAT_REVISION) {
+            LOGGER.error("Incompatible death log format in {} (expected revision {})", file, FORMAT_REVISION);
+            return null;
+        }
+
+        final var list = new ArrayList<DeathInfo>();
+        final ListTag infoList = deathNbt.getList("Deaths", Tag.TAG_COMPOUND);
+        int unreadableItems = 0;
+        for (int i = 0; i < infoList.size(); i++) {
+            var info = DeathInfo.decode(infoList.getCompound(i), registries);
+            if (info.getProperty(DeathInfo.INVENTORY_KEY).orElse(null) instanceof InventoryProperty inventory) {
+                unreadableItems += inventory.unreadableItemCount();
+            }
+            list.add(info);
+        }
+
+        if (unreadableItems > 0) {
+            LOGGER.info("{} logged items in {} belong to mods that are not installed; they stay in the file untouched", unreadableItems, file.getFileName());
+        }
+        return list;
+    }
+
+    /** Encodes on the calling thread (the list and its stacks belong to it), writes on the IO thread. */
+    protected void save(Path file, List<DeathInfo> infos) {
+        if (errored) {
+            LOGGER.warn("Not saving death log: disk operations are disabled after an earlier error");
+            return;
+        }
+
+        final ListTag infoList = new ListTag();
+        for (var info : infos) infoList.add(info.encode(registries));
+
+        final CompoundTag deathNbt = new CompoundTag();
+        deathNbt.put("Deaths", infoList);
+        deathNbt.putInt("FormatRevision", FORMAT_REVISION);
+
+        IO.execute(() -> {
+            if (!write(file, deathNbt)) onSaveFailed(file);
+        });
+    }
+
+    /**
+     * Called on the IO thread when a save could not be written. Nothing is lost for good: every save writes the
+     * whole list, so the next one that succeeds catches up.
+     */
+    protected void onSaveFailed(Path file) {}
+
+    private static boolean write(Path file, CompoundTag nbt) {
+        try {
+            Files.createDirectories(file.getParent());
+            var temp = file.resolveSibling(file.getFileName() + ".tmp");
+            NbtIo.write(nbt, temp);
+            try {
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            LOGGER.error("Failed to save death log {}", file, e);
+            return false;
+        }
+        return true;
+    }
+
+    /** Waits (briefly) for queued saves; called when a world or server shuts down. */
+    public static void flush() {
+        try {
+            IO.submit(() -> {}).get(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            LOGGER.warn("Timed out waiting for death log saves to finish", e);
+        }
+    }
+
+    /** The properties every death gets, plus those of {@link SpecialPropertyProvider}s. */
+    protected DeathInfo capture(Component deathMessage, Player player, LocationProperty location) {
+        final DeathInfo deathInfo = new DeathInfo();
+
+        deathInfo.setProperty(DeathInfo.INVENTORY_KEY, new InventoryProperty(player.getInventory()));
+
+        deathInfo.setProperty(DeathInfo.COORDINATES_KEY, new CoordinatesProperty(player.blockPosition()));
+        deathInfo.setProperty(DeathInfo.DIMENSION_KEY, new StringProperty("deathshelper_ld.property.dimension", player.level().dimension().location().toString()));
+        deathInfo.setProperty(DeathInfo.LOCATION_KEY, location);
+        deathInfo.setProperty(DeathInfo.SCORE_KEY, new ScoreProperty(player.getScore(), player.experienceLevel, player.experienceProgress, player.totalExperience));
+        deathInfo.setProperty(DeathInfo.DEATH_MESSAGE_KEY, new StringProperty("deathshelper_ld.property.death_message", deathMessage.getString()));
+        deathInfo.setProperty(DeathInfo.TIME_OF_DEATH_KEY, new StringProperty("deathshelper_ld.property.time_of_death", LocalDateTime.now().format(TIME_FORMAT)));
+
+        SpecialPropertyProvider.apply(deathInfo, player);
+
+        return deathInfo;
+    }
+
+    public boolean isErrored() {
+        return errored;
+    }
+
+    /** Stops all disk access for this log (an unreadable file must never be overwritten). */
+    protected void raiseError(Component reason) {
+        this.errored = true;
+    }
+
+    public RegistryAccess registries() {
+        return this.registries;
+    }
+}

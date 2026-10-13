@@ -1,12 +1,114 @@
-# DeathLog
+# DeathsHelper_LD
 
-[![curseforge](https://img.shields.io/badge/-CurseForge-gray?style=for-the-badge&logo=curseforge&labelColor=orange)](https://www.curseforge.com/minecraft/mc-mods/deathlog)
-[![modrinth](https://img.shields.io/badge/-modrinth-gray?style=for-the-badge&labelColor=green&labelWidth=15&logo=appveyor&logoColor=white)](https://modrinth.com/mod/deathlog)
-[![release](https://img.shields.io/github/v/release/glisco03/deathlog?logo=github&style=for-the-badge)](https://github.com/glisco03/deathlog/releases)
-[![discord](https://img.shields.io/discord/825828008644313089?label=wisp%20forest&logo=discord&logoColor=white&style=for-the-badge)](https://discord.gg/xrwHKktV2d)
+Keeps a log of every death — in every world and on every server. Each entry records the position,
+dimension, death message, score and the **entire inventory** (plus Trinkets on Fabric / Curios on NeoForge),
+and you can browse, search, copy and restore them in game.
 
-## Overview
+> Minecraft 1.21.1 · Java 21 · Fabric (needs [Fabric API](https://modrinth.com/mod/fabric-api)) or NeoForge.
+> Works on either side alone: on a client it logs your own deaths everywhere; on a dedicated server it logs
+> every player's deaths and lets operators restore them. VectorLib (the UI library) is bundled in both jars.
 
-DeathLog tracks your deaths in all worlds and servers. It does this completely client-side and records important metadata like coordinates, dimension and even your entire inventory. Since version 0.2.0 onward however, DeathLog can also operate server-side and track all deaths of all players on that server, with native functionality for restoring a death snapshot. DeathLog can be used on both sides without being required on the other, however managing the server's database is significantly easier with a DeathLog-enabled client.
+![death log screen](docs/screen.png)
 
-![log screen](https://i.imgur.com/cWzoapt.png)
+## Contents
+
+[Getting started](#getting-started) · [The death log](#the-death-log) · [Server-side logging](#server-side-logging) ·
+[Commands & permissions](#commands--permissions) · [Settings](#settings) · [File locations](#file-locations) ·
+[Compatibility](#compatibility) · [Development](#development) · [License](#license--credits)
+
+## Getting started
+
+1. Install DeathsHelper_LD for your loader (plus Fabric API on Fabric).
+2. Die. (Optional, but it makes the log more interesting.)
+3. Press **End** (rebindable: *Controls → Miscellaneous → Open death log*), or use the **Deaths** button on the
+   Statistics screen.
+
+## The death log
+
+- The list on the left holds every death in the current world or server, newest first (configurable). The
+  search field (**Ctrl+F**) filters by anything recorded — death message, time, coordinates, dimension, item
+  names; **Enter** selects the first match, **↑/↓** move through the list.
+- Select an entry to see its details and the inventory as it was when you died, accessory slots included.
+  Hover an item for its tooltip; **middle-click** it to spawn it (creative) or copy a `/give` command for it.
+- **Right-click** an entry for *Restore*, *Copy coordinates*, *Copy teleport command* and *Delete* (the
+  detail view has Restore/Delete buttons too; **Delete** on the keyboard asks to delete the selected one).
+- **Restore** puts the recorded inventory, XP and accessory slots back — it replaces what you carry now. In
+  singleplayer it needs cheats enabled; on servers it is an operator action (see below). A dead player has to
+  respawn first.
+
+## Server-side logging
+
+On a dedicated server every player's deaths are recorded. Operators with the mod on their client get the
+same screen for any player through `/deaths view <player>` — including restoring (while the player is
+online) and deleting entries. Without the client mod, `/deaths list` prints the log to chat with clickable
+restore suggestions. Players without the mod can join as usual. Deaths that another mod cancels (revive
+mods) are not logged.
+
+## Commands & permissions
+
+| Command | Permission node | |
+|---|---|---|
+| `/deaths list <player> [search]` | `deathshelper_ld.list` | Print the player's deaths (indices are stable even when filtered) |
+| `/deaths view <player>` | `deathshelper_ld.view` | Open the player's log in the death log screen (needs the mod on your client) |
+| `/deaths restore <player> <index>\|latest` | `deathshelper_ld.restore` | Restore a death (player must be online and alive) |
+| `/deaths delete <player> <index>` | `deathshelper_ld.delete` | Delete a death |
+
+Without a permission mod every node needs operator level 4. On Fabric the nodes go through
+[fabric-permissions-api](https://github.com/lucko/fabric-permissions-api) (LuckPerms & co.); on NeoForge
+through NeoForge's PermissionAPI. Server commands only exist on dedicated servers.
+
+## Settings
+
+*Mod Menu → DeathsHelper_LD* on Fabric, *Mods → DeathsHelper_LD → Config* on NeoForge, or the gear in the
+death log screen.
+
+| Option | Default | |
+|---|---|---|
+| Screenshot on death | off | Takes a screenshot whenever you die |
+| Death coordinates in chat | off | Posts where you died to your chat (only you see it), click to copy |
+| Newest deaths first | on | List order in the death log screen |
+
+Stored in `config/deathshelper_ld.json`.
+
+## File locations
+
+- Client logs: `<instance>/deathshelper_ld/deaths_<hash>.dat` — one per singleplayer world (by folder name),
+  per server (by address) and per LAN world or Realm (by name).
+- Server logs: `<world>/deathshelper_ld/<player uuid>.dat` — inside the world save, so they travel with backups.
+
+Both are uncompressed NBT. Entries and items whose mod is gone (a Trinkets entry on a pack without Trinkets,
+items of a removed mod) are kept untouched in the file and come back if the mod does.
+
+## Compatibility
+
+- **Trinkets** (Fabric) and **Curios** (NeoForge): accessory slots are recorded, shown and restored.
+- **Mod Menu** (Fabric): config button.
+- **fabric-permissions-api** / NeoForge PermissionAPI: per-node permissions.
+- Logs written by the Fabric and the NeoForge version are interchangeable.
+
+## Development
+
+Gradle MultiLoader layout: `common/` holds all logic (vanilla Mojmap + VectorLib only), `fabric/` and
+`neoforge/` are thin loader glue.
+
+```bash
+./gradlew build                    # fabric/build/libs + neoforge/build/libs
+./gradlew :fabric:runClient        # dev client (Fabric, run dir fabric/run)
+./gradlew :neoforge:runClient      # dev client (NeoForge, run dir neoforge/run); -PquickPlay=<world>
+./gradlew :fabric:runServer        # dedicated server (fabric/run-server)
+```
+
+Headless end-to-end checks (`[smoke] PASS/FAIL` lines in the log; see `client/debug/SmokeHarness.java`):
+
+```bash
+xvfb-run -a ./gradlew :fabric:runClient -Psmoke              # singleplayer, world fabric/run/saves/test
+xvfb-run -a ./gradlew :neoforge:runClient -Psmoke            # the same on NeoForge
+xvfb-run -a ./gradlew :fabric:runClient -PsmokeServer        # against a running dev server; op the player there
+```
+
+VectorLib resolves from the local Maven repository: run `./gradlew publishToMavenLocal` in the VectorLib
+repo first (version in `gradle.properties`).
+
+## License & credits
+
+MIT. By LeDok, based on [DeathLog](https://github.com/gliscowo/deathlog) by glisco (MIT).

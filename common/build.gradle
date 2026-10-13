@@ -1,0 +1,33 @@
+// Loader-agnostic code. Only vanilla Minecraft (Mojmap) and VectorLib's common API may be referenced here;
+// loader glue and loader-only mod compat (Trinkets / Mod Menu on Fabric, Curios on NeoForge, permissions) live in
+// ../fabric and ../neoforge.
+plugins {
+    id 'fabric-loom'
+}
+
+base {
+    archivesName = "${rootProject.archives_base_name}-common"
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modCompileOnly "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+    // The unremapped (Mojmap) API jar; each loader module ships the matching loader jar.
+    compileOnly "net.ledok:VectorLib-common:${rootProject.vectorlib_version}"
+
+    testImplementation platform('org.junit:junit-bom:5.11.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
+
+loom {
+    runs {
+        client { ideConfigGenerated = false }
+        server { ideConfigGenerated = false }
+    }
+}
