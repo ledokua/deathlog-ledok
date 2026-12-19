@@ -34,7 +34,7 @@ and you can browse, search, copy and restore them in game.
   detail view has Restore/Delete buttons too; **Delete** on the keyboard asks to delete the selected one).
 - **Restore** puts the recorded inventory, XP and accessory slots back — it replaces what you carry now. In
   singleplayer it needs cheats enabled; on servers it is an operator action (see below). A dead player has to
-  respawn first.
+  respawn first. It asks for confirmation first, because the same items usually went into the grave as well.
 
 ## Server-side logging
 
@@ -44,13 +44,17 @@ online) and deleting entries. Without the client mod, `/deaths list` prints the 
 restore suggestions. Players without the mod can join as usual. Deaths that another mod cancels (revive
 mods) are not logged.
 
+A restored entry is marked (*Restored: time by whom*) and is not restored a second time unless the command adds
+`force`; the screen never forces. With Graves_LD installed the restore also settles the death's grave first (see
+Compatibility).
+
 ## Commands & permissions
 
 | Command | Permission node | |
 |---|---|---|
 | `/deaths list <player> [search]` | `deathshelper_ld.list` | Print the player's deaths (indices are stable even when filtered) |
 | `/deaths view <player>` | `deathshelper_ld.view` | Open the player's log in the death log screen (needs the mod on your client) |
-| `/deaths restore <player> <index>\|latest` | `deathshelper_ld.restore` | Restore a death (player must be online and alive) |
+| `/deaths restore <player> <index>\|latest [force]` | `deathshelper_ld.restore` | Restore a death (player must be online and alive); `force` restores an entry that was already restored or whose grave was claimed |
 | `/deaths delete <player> <index>` | `deathshelper_ld.delete` | Delete a death |
 
 Without a permission mod every node needs operator level 4. On Fabric the nodes go through
@@ -82,6 +86,10 @@ items of a removed mod) are kept untouched in the file and come back if the mod 
 ## Compatibility
 
 - **Trinkets** (Fabric) and **Curios** (NeoForge): accessory slots are recorded, shown and restored.
+- **Graves_LD** 1.0.4+ (Fabric, optional, found at runtime): before a server restore, an unclaimed grave of that
+  death is emptied so the restore is the only copy, and a claimed grave refuses the restore unless `force` is given.
+  Items kept on death (soulbound slots) are overwritten by a restore, not doubled, unless the player has put them
+  away since respawning.
 - **Mod Menu** (Fabric): config button.
 - **fabric-permissions-api** / NeoForge PermissionAPI: per-node permissions.
 - Logs written by the Fabric and the NeoForge version are interchangeable.
