@@ -110,6 +110,44 @@ public abstract class BaseDeathLogStorage {
     }
 
     /**
+     * Adds one death to the end of a log file. Only the new entry is encoded on the calling thread; reading the file
+     * (raw NBT: nothing is decoded), appending and writing happen on the IO thread, after any save queued before. A
+     * file that can't be read or has another revision is left untouched (logged), like {@link #load} callers do.
+     */
+    protected void append(Path file, DeathInfo info) {
+        if (errored) {
+            LOGGER.warn("Not saving death log: disk operations are disabled after an earlier error");
+            return;
+        }
+
+        final CompoundTag entry = info.encode(registries);
+
+        IO.execute(() -> {
+            CompoundTag root;
+            if (Files.exists(file)) {
+                try {
+                    root = NbtIo.read(file);
+                } catch (IOException | RuntimeException e) {
+                    LOGGER.error("Not adding a death to {}: the file could not be read", file, e);
+                    return;
+                }
+                if (root == null || root.getInt("FormatRevision") != FORMAT_REVISION) {
+                    LOGGER.error("Not adding a death to {}: incompatible format (expected revision {})", file, FORMAT_REVISION);
+                    return;
+                }
+            } else {
+                root = new CompoundTag();
+                root.putInt("FormatRevision", FORMAT_REVISION);
+            }
+
+            final ListTag deaths = root.getList("Deaths", Tag.TAG_COMPOUND);
+            deaths.add(entry);
+            root.put("Deaths", deaths);
+            if (!write(file, root)) onSaveFailed(file);
+        });
+    }
+
+    /**
      * Called on the IO thread when a save could not be written. Nothing is lost for good: every save writes the
      * whole list, so the next one that succeeds catches up.
      */

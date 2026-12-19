@@ -65,6 +65,10 @@ loom {
                 vmArg "-Ddeathshelper_ld.smoke=true"
                 programArgs "--quickPlayMultiplayer", project.property('smokeServer').toString() ?: "localhost"
             }
+            // `-PsmokeName=<name>`: a fixed offline username (so the dev server's ops.json can list it)
+            if (project.hasProperty('smokeName')) {
+                programArgs "--username", project.property('smokeName').toString()
+            }
         }
         server { ideConfigGenerated = true; runDir = "run-server" }
     }

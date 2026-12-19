@@ -42,8 +42,12 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
         return deathLogDir.resolve(profile + ".dat");
     }
 
-    /** The player's deaths, oldest first (the live list: changes go through {@link #store} / {@link #delete}). */
+    /**
+     * The player's deaths, oldest first (the live list: changes go through {@link #store} / {@link #delete}). The
+     * first call for a player reads their file, after waiting for deaths still being appended to it.
+     */
     public List<DeathInfo> getDeathInfoList(UUID profile) {
+        if (!deathInfos.containsKey(profile)) flush();
         return deathInfos.computeIfAbsent(profile, uuid -> {
             var loaded = load(file(uuid));
             if (loaded != null) return loaded;
@@ -81,9 +85,20 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
         if (getDeathInfoList(profile).remove(info)) save(profile);
     }
 
+    /**
+     * Records a death without reading the player's log on the server thread: the new entry is appended to the file on
+     * the IO thread (it was a full read, decode and re-encode of every past death: 160 ms on live), and to the list in
+     * memory only if it is already loaded.
+     */
     public void store(Component deathMessage, Player player) {
+        var profile = player.getUUID();
         var deathInfo = capture(deathMessage, player, new LocationProperty("Server", true));
-        getDeathInfoList(player.getUUID()).add(deathInfo);
-        save(player.getUUID());
+        var loaded = deathInfos.get(profile);
+        if (loaded != null) loaded.add(deathInfo);
+        if (unreadable.contains(profile)) {
+            LOGGER.warn("Not saving the deaths of {}: their file could not be read", profile);
+            return;
+        }
+        append(file(profile), deathInfo);
     }
 }
