@@ -111,7 +111,8 @@ class ServerDeathLogStorageTest {
         assertEquals("a", kept.getCompound(DeathInfo.TIME_OF_DEATH_KEY).getString("data"));
         assertTrue(kept.getCompound(DeathInfo.DELETED_KEY).getString("data").endsWith(" by Admin"));
         // the deleted log is not mistaken for a player's log
-        assertEquals(List.of(profile), storage.knownProfiles());
+        BaseDeathLogStorage.flush();
+        assertEquals(java.util.Set.of(profile), new ServerDeathLogStorage(RegistryAccess.EMPTY, dir, Runnable::run).knownProfiles());
     }
 
     @Test

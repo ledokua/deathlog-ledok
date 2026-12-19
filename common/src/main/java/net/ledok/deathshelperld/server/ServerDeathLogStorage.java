@@ -43,6 +43,8 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
     /** Logs being read: who waits for them, and deaths recorded meanwhile (appended to the file after the read). */
     private final Map<UUID, Loading> loading = new HashMap<>();
     private final Set<UUID> unreadable = new HashSet<>();
+    /** Players with a log file, listed once at start and kept up to date (audit L5: no folder listing per tab key). */
+    private final Set<UUID> known = new HashSet<>();
     private final Path deathLogDir;
     private final Executor mainThread;
     private boolean closed;
@@ -64,6 +66,7 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
             raiseError(Component.translatable("deathshelper_ld.error.create_dir"));
             LOGGER.error("Failed to create the death log directory, further disk operations have been disabled", e);
         }
+        known.addAll(listProfiles(this.deathLogDir));
     }
 
     Path file(UUID profile) {
@@ -139,9 +142,21 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
     }
 
     /** UUIDs that have a log file, for command suggestions of offline players. */
-    public List<UUID> knownProfiles() {
+    public Set<UUID> knownProfiles() {
+        return Collections.unmodifiableSet(known);
+    }
+
+    /**
+     * Whether the player has deaths on record (or their log is in use), without touching the disk: requests for anyone
+     * else are answered without loading an empty log into the cache (audit L2).
+     */
+    public boolean hasLog(UUID profile) {
+        return known.contains(profile) || deathInfos.containsKey(profile) || loading.containsKey(profile);
+    }
+
+    private static List<UUID> listProfiles(Path dir) {
         var profiles = new ArrayList<UUID>();
-        try (var files = Files.list(deathLogDir)) {
+        try (var files = Files.list(dir)) {
             files.forEach(path -> {
                 var name = path.getFileName().toString();
                 if (!name.endsWith(".dat")) return;
@@ -149,7 +164,9 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
                     profiles.add(UUID.fromString(name.substring(0, name.length() - 4)));
                 } catch (IllegalArgumentException ignored) {}
             });
-        } catch (IOException ignored) {}
+        } catch (IOException e) {
+            LOGGER.warn("Could not list the death logs in {}", dir, e);
+        }
         return profiles;
     }
 
@@ -201,6 +218,7 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
     }
 
     void add(UUID profile, DeathInfo info) {
+        known.add(profile);
         var list = deathInfos.get(profile);
         if (list != null) {
             list.add(info);

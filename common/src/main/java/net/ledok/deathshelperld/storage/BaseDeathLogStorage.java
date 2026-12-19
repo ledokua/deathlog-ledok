@@ -87,7 +87,7 @@ public abstract class BaseDeathLogStorage {
         }
 
         if (unreadableItems > 0) {
-            LOGGER.info("{} logged items in {} belong to mods that are not installed; they stay in the file untouched", unreadableItems, file.getFileName());
+            LOGGER.info("{} logged items in {} cannot be read (their mod is not installed, or they could not be saved); they stay in the file untouched", unreadableItems, file.getFileName());
         }
         return list;
     }
@@ -220,8 +220,25 @@ public abstract class BaseDeathLogStorage {
         deathInfo.setProperty(DeathInfo.TIME_OF_DEATH_KEY, new StringProperty("deathshelper_ld.property.time_of_death", now()));
 
         SpecialPropertyProvider.apply(deathInfo, player);
+        markUnsaveable(deathInfo);
 
         return deathInfo;
+    }
+
+    /**
+     * Audit L4: a stack that cannot be saved would come back as an empty slot. Such entries get an
+     * {@link DeathInfo#INCOMPLETE_KEY} line naming those stacks, so staff see before a restore that it is not complete.
+     */
+    void markUnsaveable(DeathInfo deathInfo) {
+        var stacks = new ArrayList<net.minecraft.world.item.ItemStack>();
+        deathInfo.properties().forEach((key, property) -> {
+            if (property instanceof InventoryProperty inventory) stacks.addAll(inventory.allStacks());
+            else if (property instanceof net.ledok.deathshelperld.death_info.ItemListProperty items) stacks.addAll(items.displayedItems());
+        });
+        var unsaveable = InventoryProperty.unsaveable(stacks, registries);
+        if (unsaveable.isEmpty()) return;
+        LOGGER.warn("{} stacks of this death cannot be saved and will be missing from a restore: {}", unsaveable.size(), unsaveable);
+        deathInfo.setProperty(DeathInfo.INCOMPLETE_KEY, new StringProperty("deathshelper_ld.property.incomplete", String.join(", ", unsaveable)));
     }
 
     public boolean isErrored() {

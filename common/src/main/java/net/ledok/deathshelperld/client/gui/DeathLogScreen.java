@@ -391,6 +391,8 @@ public class DeathLogScreen extends CanvasScreen {
         dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.kept")).color(t.inkMid()).maxWidth(textWidth));
         info.restoredMarker().ifPresent(marker -> dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.already", marker)
                 .withStyle(ChatFormatting.RED)).maxWidth(textWidth)));
+        info.incompleteMarker().ifPresent(missing -> dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.incomplete", missing)
+                .withStyle(ChatFormatting.GOLD)).maxWidth(textWidth)));
         dialog.item(TextNode.of(info.getTitle()).color(t.inkDim()).maxWidth(textWidth));
 
         Modal[] modal = new Modal[1];

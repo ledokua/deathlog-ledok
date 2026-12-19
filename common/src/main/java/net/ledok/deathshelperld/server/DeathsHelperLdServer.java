@@ -81,9 +81,15 @@ public final class DeathsHelperLdServer {
     private static final DynamicCommandExceptionType PLAYER_DEAD = new DynamicCommandExceptionType(o -> DeathsHelperText.translatable("deathshelper_ld.command.dead", ((GameProfile) o).getName()));
     private static final SimpleCommandExceptionType NOT_ACTIVE = new SimpleCommandExceptionType(DeathsHelperText.translatable("deathshelper_ld.command.not_active"));
     private static final Dynamic2CommandExceptionType ALREADY_RESTORED = new Dynamic2CommandExceptionType((index, marker) -> DeathsHelperText.translatable("deathshelper_ld.command.already_restored", index, marker));
+    private static final DynamicCommandExceptionType INVALID_ID = new DynamicCommandExceptionType(o -> DeathsHelperText.translatable("deathshelper_ld.command.invalid_id", o));
+    private static final Dynamic2CommandExceptionType WRONG_ID = new Dynamic2CommandExceptionType((index, id) -> DeathsHelperText.translatable("deathshelper_ld.command.wrong_id", index, id));
     private static final SimpleCommandExceptionType NO_CLIENT_MOD = new SimpleCommandExceptionType(DeathsHelperText.translatable("deathshelper_ld.command.no_client_mod"));
 
+    /** Entries {@code /deaths list} prints per page (audit L5: each takes about eight chat lines). */
+    static final int LIST_PAGE_SIZE = 5;
+
     private static @Nullable ServerDeathLogStorage storage;
+    private static final RequestLimiter LIMITER = new RequestLimiter();
 
     private DeathsHelperLdServer() {}
 
@@ -96,6 +102,7 @@ public final class DeathsHelperLdServer {
         if (storage == null) return;
         storage.close();
         storage = null;
+        LIMITER.clear();
         BaseDeathLogStorage.flush();
     }
 
@@ -124,22 +131,62 @@ public final class DeathsHelperLdServer {
         dispatcher.register(literal("deaths")
                 .requires(source -> PERMISSIONS.stream().anyMatch(node -> requires(node).test(source)))
                 .then(literal("list").requires(requires(PERMISSION_LIST))
-                        .then(profileArgument().executes(context -> executeList(context, null))
+                        .then(profileArgument().executes(context -> executeList(context, null, 1))
+                                .then(literal("page")
+                                        .then(argument("page", IntegerArgumentType.integer(1))
+                                                .executes(context -> executeList(context, null, IntegerArgumentType.getInteger(context, "page")))
+                                                .then(argument("search_term", StringArgumentType.greedyString())
+                                                        .executes(context -> executeList(context, StringArgumentType.getString(context, "search_term"), IntegerArgumentType.getInteger(context, "page"))))))
                                 .then(argument("search_term", StringArgumentType.greedyString())
-                                        .executes(context -> executeList(context, StringArgumentType.getString(context, "search_term"))))))
+                                        .executes(context -> executeList(context, StringArgumentType.getString(context, "search_term"), 1)))))
                 .then(literal("view").requires(requires(PERMISSION_VIEW))
                         .then(profileArgument().executes(DeathsHelperLdServer::executeView)))
                 .then(literal("restore").requires(requires(PERMISSION_RESTORE))
                         .then(profileArgument()
                                 .then(argument("index", IntegerArgumentType.integer(0))
-                                        .executes(context -> executeRestore(context, IntegerArgumentType.getInteger(context, "index"), false))
-                                        .then(literal("force").executes(context -> executeRestore(context, IntegerArgumentType.getInteger(context, "index"), true))))
-                                .then(literal("latest").executes(context -> executeRestore(context, -1, false))
-                                        .then(literal("force").executes(context -> executeRestore(context, -1, true))))))
+                                        .executes(context -> executeRestore(context, index(context), null, false))
+                                        .then(literal("force").executes(context -> executeRestore(context, index(context), null, true)))
+                                        // the id /deaths list puts in its suggestions (audit L3): refused if the index now means another death
+                                        .then(argument("id", StringArgumentType.word())
+                                                .executes(context -> executeRestore(context, index(context), id(context), false))
+                                                .then(literal("force").executes(context -> executeRestore(context, index(context), id(context), true)))))
+                                .then(literal("latest").executes(context -> executeRestore(context, -1, null, false))
+                                        .then(literal("force").executes(context -> executeRestore(context, -1, null, true))))))
                 .then(literal("delete").requires(requires(PERMISSION_DELETE))
                         .then(profileArgument()
                                 .then(argument("index", IntegerArgumentType.integer(0))
-                                        .executes(context -> executeDelete(context, IntegerArgumentType.getInteger(context, "index")))))));
+                                        .executes(context -> executeDelete(context, index(context), null))
+                                        .then(argument("id", StringArgumentType.word())
+                                                .executes(context -> executeDelete(context, index(context), id(context))))))));
+    }
+
+    private static int index(CommandContext<CommandSourceStack> context) {
+        return IntegerArgumentType.getInteger(context, "index");
+    }
+
+    private static int id(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        var id = StringArgumentType.getString(context, "id");
+        try {
+            return parseId(id);
+        } catch (NumberFormatException e) {
+            throw INVALID_ID.create(id);
+        }
+    }
+
+    /** The id commands show for an entry: its fingerprint, the same check the GUI payloads make. */
+    static String idOf(DeathInfo info) {
+        return String.format(Locale.ROOT, "%08x", info.fingerprint());
+    }
+
+    static int parseId(String id) {
+        return Integer.parseUnsignedInt(id, 16);
+    }
+
+    /** Refuses when the entry at {@code index} is no longer the one with {@code expectedId} (null: no id given). */
+    private static void checkId(List<DeathInfo> infos, int index, @Nullable Integer expectedId) throws CommandSyntaxException {
+        if (expectedId != null && infos.get(index).fingerprint() != expectedId) {
+            throw WRONG_ID.create(index, String.format(Locale.ROOT, "%08x", expectedId));
+        }
     }
 
     private static ServerDeathLogStorage activeStorage() throws CommandSyntaxException {
@@ -169,31 +216,51 @@ public final class DeathsHelperLdServer {
         return 1;
     }
 
-    private static int executeList(CommandContext<CommandSourceStack> context, @Nullable String filter) throws CommandSyntaxException {
+    private static int executeList(CommandContext<CommandSourceStack> context, @Nullable String filter, int page) throws CommandSyntaxException {
         var profile = getProfile(context);
-        return withLog(context, profile.getId(), deathInfoList -> list(context.getSource(), profile, deathInfoList, filter));
+        return withLog(context, profile.getId(), deathInfoList -> list(context.getSource(), profile, deathInfoList, filter, page));
     }
 
-    private static void list(CommandSourceStack source, GameProfile profile, List<DeathInfo> deathInfoList, @Nullable String filter) {
+    /** Which matches a page shows, newest first: page 1 holds the newest {@link #LIST_PAGE_SIZE}. */
+    record Page(int number, int count, int from, int to) {
+        static Page of(int matches, int requested) {
+            int count = Math.max(1, (matches + LIST_PAGE_SIZE - 1) / LIST_PAGE_SIZE);
+            int number = Math.min(Math.max(1, requested), count);
+            int to = Math.max(0, matches - (number - 1) * LIST_PAGE_SIZE);
+            return new Page(number, count, Math.max(0, to - LIST_PAGE_SIZE), to);
+        }
+    }
+
+    private static void list(CommandSourceStack source, GameProfile profile, List<DeathInfo> deathInfoList, @Nullable String filter, int requestedPage) {
         var query = filter == null ? null : filter.toLowerCase(Locale.ROOT);
 
-        int shown = 0;
+        var matches = new ArrayList<Integer>();
         for (int i = 0; i < deathInfoList.size(); i++) {
-            DeathInfo deathInfo = deathInfoList.get(i);
-            if (query != null && !deathInfo.createSearchString().contains(query)) continue;
-            shown++;
+            if (query == null || deathInfoList.get(i).createSearchString().contains(query)) matches.add(i);
+        }
+        var page = Page.of(matches.size(), requestedPage);
 
-            // the real index, so the restore/delete commands it suggests act on this entry even when filtered
+        for (int i : matches.subList(page.from(), page.to())) {
+            DeathInfo deathInfo = deathInfoList.get(i);
+
+            // the real index and the entry's id, so the commands it suggests act on this entry or refuse (audit L3)
             final int index = i;
+            final String command = " " + profile.getName() + " " + index + " " + idOf(deathInfo);
             var restore = DeathsHelperText.translatable("deathshelper_ld.command.list.restore").withStyle(style -> style.withColor(ChatFormatting.GREEN)
-                    .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/deaths restore " + profile.getName() + " " + index))
+                    .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/deaths restore" + command))
                     .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, DeathsHelperText.translatable("deathshelper_ld.command.list.restore.hover"))));
+            var delete = DeathsHelperText.translatable("deathshelper_ld.command.list.delete").withStyle(style -> style.withColor(ChatFormatting.RED)
+                    .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/deaths delete" + command))
+                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, DeathsHelperText.translatable("deathshelper_ld.command.list.delete.hover"))));
 
             source.sendSuccess(() -> Component.empty(), false);
             source.sendSuccess(() -> Component.literal("-- ").withStyle(ChatFormatting.GRAY)
                     .append(DeathsHelperText.translatable("deathshelper_ld.command.list.entry", index).withStyle(ChatFormatting.AQUA))
+                    .append(Component.literal(" (" + idOf(deathInfo) + ")").withStyle(ChatFormatting.DARK_GRAY))
                     .append(Component.literal(" -- ").withStyle(ChatFormatting.GRAY))
-                    .append(restore), false);
+                    .append(restore)
+                    .append(Component.literal(" "))
+                    .append(delete), false);
 
             var names = deathInfo.getLeftColumnText();
             var values = deathInfo.getRightColumnText();
@@ -204,11 +271,25 @@ public final class DeathsHelperLdServer {
             }
         }
 
-        if (shown > 0) source.sendSuccess(() -> Component.empty(), false);
-        final int count = shown;
+        if (!matches.isEmpty()) source.sendSuccess(() -> Component.empty(), false);
+        final int count = matches.size();
         source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.list.found",
                 Component.literal(profile.getName()).withStyle(ChatFormatting.AQUA),
                 Component.literal(String.valueOf(count)).withStyle(ChatFormatting.AQUA)), false);
+
+        if (page.count() > 1) {
+            var line = DeathsHelperText.translatable("deathshelper_ld.command.list.page", page.number(), page.count()).withStyle(ChatFormatting.GRAY);
+            var search = filter == null ? "" : " " + filter;
+            if (page.number() < page.count()) line.append(" ").append(pageLink("deathshelper_ld.command.list.older", "/deaths list " + profile.getName() + " page " + (page.number() + 1) + search));
+            if (page.number() > 1) line.append(" ").append(pageLink("deathshelper_ld.command.list.newer", "/deaths list " + profile.getName() + " page " + (page.number() - 1) + search));
+            source.sendSuccess(() -> line, false);
+        }
+    }
+
+    private static Component pageLink(String key, String command) {
+        return DeathsHelperText.translatable(key).withStyle(style -> style.withColor(ChatFormatting.AQUA)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(command))));
     }
 
     private static int executeView(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
@@ -248,7 +329,7 @@ public final class DeathsHelperLdServer {
      * The log copies the items that also go into the player's grave (or drop), so every restore of the same entry
      * creates another full set: a restored entry is refused again unless {@code force} is given.
      */
-    private static int executeRestore(CommandContext<CommandSourceStack> context, int requestedIndex, boolean force) throws CommandSyntaxException {
+    private static int executeRestore(CommandContext<CommandSourceStack> context, int requestedIndex, @Nullable Integer expectedId, boolean force) throws CommandSyntaxException {
         final var targetProfile = getProfile(context);
         final var source = context.getSource();
         return withLog(context, targetProfile.getId(), deathInfoList -> {
@@ -261,6 +342,7 @@ public final class DeathsHelperLdServer {
             final int index = requestedIndex < 0 ? latestDeath(deathInfoList) : requestedIndex;
             if (index < 0) throw NO_DEATHS.create();
             if (index >= deathInfoList.size()) throw INVALID_INDEX.create(index);
+            checkId(deathInfoList, index, expectedId);
             final var info = deathInfoList.get(index);
             if (!force && info.isRestored()) throw ALREADY_RESTORED.create(index, info.restoredMarker().orElse(""));
             var grave = settleGrave(info, targetPlayer, force, source.getTextName());
@@ -268,6 +350,7 @@ public final class DeathsHelperLdServer {
             if (grave.note() != null) source.sendSuccess(grave::note, true);
 
             int snapshot = restore(info, index, targetPlayer, source.getTextName());
+            info.incompleteMarker().ifPresent(missing -> source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.incomplete", missing).withStyle(ChatFormatting.GOLD), false));
             source.sendSuccess(() -> DeathsHelperText.translatable(force ? "deathshelper_ld.command.restored_forced" : "deathshelper_ld.command.restored", index, targetProfile.getName()), true);
             if (snapshot >= 0) source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.snapshot_taken", snapshot), false);
         });
@@ -281,11 +364,12 @@ public final class DeathsHelperLdServer {
         return -1;
     }
 
-    private static int executeDelete(CommandContext<CommandSourceStack> context, int index) throws CommandSyntaxException {
+    private static int executeDelete(CommandContext<CommandSourceStack> context, int index, @Nullable Integer expectedId) throws CommandSyntaxException {
         final var targetProfile = getProfile(context);
         final var source = context.getSource();
         return withLog(context, targetProfile.getId(), deathInfoList -> {
             if (index >= deathInfoList.size()) throw INVALID_INDEX.create(index);
+            checkId(deathInfoList, index, expectedId);
             if (storage == null) throw NOT_ACTIVE.create();
 
             storage.delete(deathInfoList.get(index), targetProfile.getId(), source.getTextName());
@@ -407,8 +491,18 @@ public final class DeathsHelperLdServer {
      */
     private static void requested(ServerPlayer player, String node, UUID profile, int index, int fingerprint, String action, Consumer<DeathInfo> then) {
         if (storage == null) return;
+        // audit L2: modified clients could otherwise spam requests (and the log)
         if (!hasPermission(player, node)) {
-            DeathsHelperLd.LOGGER.warn("Received unauthorized {} request from {}", action, player.getName().getString());
+            if (LIMITER.shouldLog(player.getUUID())) DeathsHelperLd.LOGGER.warn("Received unauthorized {} request from {} (further ones are logged at most once a minute)", action, player.getName().getString());
+            return;
+        }
+        if (!LIMITER.tryAcquire(player.getUUID())) {
+            if (LIMITER.shouldLog(player.getUUID())) DeathsHelperLd.LOGGER.warn("Ignoring {} requests from {}: more than {} a second", action, player.getName().getString(), RequestLimiter.PER_SECOND);
+            return;
+        }
+        if (!storage.hasLog(profile)) {
+            // no deaths on record: nothing to load (or to cache) for a made-up UUID
+            player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.changed"), ChatFormatting.RED));
             return;
         }
 
@@ -465,6 +559,7 @@ public final class DeathsHelperLdServer {
             if (grave.note() != null) announce(player, grave.note());
 
             int snapshot = restore(info, request.index(), target, player.getName().getString());
+            info.incompleteMarker().ifPresent(missing -> player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.incomplete", missing), ChatFormatting.GOLD)));
             announce(player, DeathsHelperText.translatable("deathshelper_ld.command.restored", request.index(), target.getName().getString()));
             if (snapshot >= 0) player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.snapshot_taken", snapshot), ChatFormatting.GRAY));
         });

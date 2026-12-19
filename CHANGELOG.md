@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.5
+
+Fixes for the Low findings of the 2026-12-19 audit.
+
+- `/deaths list` shows each entry's id, and its clickable `[restore]` and new `[delete]` suggestions include it:
+  `/deaths restore|delete <player> <index> <id>` refuses if that index now means another death (someone deleted an
+  entry meanwhile). Without an id the commands work as before.
+- `/deaths list` prints 5 entries per page, newest first, with `[older]`/`[newer]` links
+  (`/deaths list <player> page <n> [search]`).
+- Requests from the death log screen are limited to a burst of 10, then 4 a second, per player. Refused and
+  unauthorized requests are logged at most once a minute per player. Requests for players with no deaths on record
+  are answered without loading anything.
+- Offline-player suggestions no longer list the log folder on every key press.
+- A stack that cannot be saved (a count over 99 from a storage mod, a component that rejects its own value) is
+  named on the entry ("Not saved"); the restore dialog and the restore commands warn that the restore is
+  incomplete. The file keeps the item id and count in its slot instead of an empty slot.
+- Clients append a new death to their log on the IO thread instead of re-encoding the whole log.
+
 ## 1.0.4
 
 - Servers read a player's log on the IO thread when it is first needed, instead of stalling the server thread

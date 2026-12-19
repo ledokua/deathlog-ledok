@@ -41,7 +41,7 @@ and you can browse, search, copy and restore them in game.
 On a dedicated server every player's deaths are recorded. Operators with the mod on their client get the
 same screen for any player through `/deaths view <player>` — including restoring (while the player is
 online) and deleting entries. Without the client mod, `/deaths list` prints the log to chat with clickable
-restore suggestions. Players without the mod can join as usual. Deaths that another mod cancels (revive
+restore and delete suggestions, 5 entries per page. Players without the mod can join as usual. Deaths that another mod cancels (revive
 mods) are not logged.
 
 A restored entry is marked (*Restored: time by whom*) and is not restored a second time unless the command adds
@@ -52,10 +52,13 @@ Compatibility).
 
 | Command | Permission node | |
 |---|---|---|
-| `/deaths list <player> [search]` | `deathshelper_ld.list` | Print the player's deaths (indices are stable even when filtered) |
+| `/deaths list <player> [page <n>] [search]` | `deathshelper_ld.list` | Print the player's deaths, newest first, 5 per page (indices are stable even when filtered) |
 | `/deaths view <player>` | `deathshelper_ld.view` | Open the player's log in the death log screen (needs the mod on your client) |
-| `/deaths restore <player> <index>\|latest [force]` | `deathshelper_ld.restore` | Restore a death (player must be online and alive); `force` restores an entry that was already restored or whose grave was claimed |
-| `/deaths delete <player> <index>` | `deathshelper_ld.delete` | Delete a death |
+| `/deaths restore <player> <index> [<id>]\|latest [force]` | `deathshelper_ld.restore` | Restore a death (player must be online and alive); `force` restores an entry that was already restored or whose grave was claimed |
+| `/deaths delete <player> <index> [<id>]` | `deathshelper_ld.delete` | Delete a death |
+
+The id is the one `/deaths list` shows next to each entry (its suggestions fill it in): with it, a command refuses
+if the index now means another death because the log changed meanwhile.
 
 Without a permission mod every node needs operator level 4. On Fabric the nodes go through
 [fabric-permissions-api](https://github.com/lucko/fabric-permissions-api) (LuckPerms & co.); on NeoForge
@@ -84,6 +87,11 @@ Stored in `config/deathshelper_ld.json`.
 
 Both are uncompressed NBT. Entries and items whose mod is gone (a Trinkets entry on a pack without Trinkets,
 items of a removed mod) are kept untouched in the file and come back if the mod does.
+
+**What is recorded:** the 36 main slots, the 4 armor slots, the offhand, and Trinkets (Fabric) or Curios (NeoForge)
+slots. Not recorded: other mods' extra player slots (Accessories, backpack slots and the like) and the item held on
+the cursor. A stack that cannot be saved (for example a count over 99 from a storage mod) is named on the entry as
+*Not saved*, and a restore of that entry warns that it is incomplete.
 
 ## Compatibility
 

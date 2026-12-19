@@ -14,10 +14,18 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class InventoryProperty implements RestorableDeathInfoProperty {
+
+    /**
+     * Written in place of a stack that could not be saved: the item id and count only, under a key the item codec does
+     * not know, so the slot loads as unreadable (kept in the file, never restored as a stripped item).
+     */
+    public static final String UNSAVED_TAG = "deathshelper_ld_unsaved";
 
     /** Main inventory (36) followed by the offhand. */
     private static final int ITEM_SLOTS = 37;
@@ -120,8 +128,8 @@ public class InventoryProperty implements RestorableDeathInfoProperty {
             try {
                 list.add(stacks.get(i).saveOptional(registries));
             } catch (RuntimeException e) {
-                DeathsHelperLd.LOGGER.error("Could not save logged item {}; leaving its slot empty", stacks.get(i), e);
-                list.add(new CompoundTag());
+                DeathsHelperLd.LOGGER.error("Could not save logged item {}; its slot keeps only the item id and count", stacks.get(i), e);
+                list.add(unsavedPlaceholder(stacks.get(i)));
             }
         }
         return list;
@@ -143,6 +151,43 @@ public class InventoryProperty implements RestorableDeathInfoProperty {
             stacks.add(stack.orElse(ItemStack.EMPTY));
         }
         return stacks;
+    }
+
+    private static CompoundTag unsavedPlaceholder(ItemStack stack) {
+        var what = new CompoundTag();
+        what.putString("id", net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        what.putInt("count", stack.getCount());
+        var tag = new CompoundTag();
+        tag.put(UNSAVED_TAG, what);
+        return tag;
+    }
+
+    /**
+     * The stacks among {@code stacks} that cannot be saved (audit L4: a count beyond the codec's 99 from a storage mod,
+     * a component rejecting its own value), as "name xcount" for staff. Tried on the calling thread when a death is
+     * captured, so the entry can say up front that a restore will be incomplete.
+     */
+    public static List<String> unsaveable(Iterable<ItemStack> stacks, HolderLookup.Provider registries) {
+        var ops = registries.createSerializationContext(NbtOps.INSTANCE);
+        var found = new ArrayList<String>();
+        for (var stack : stacks) {
+            if (stack.isEmpty()) continue;
+            boolean saved;
+            try {
+                saved = ItemStack.CODEC.encodeStart(ops, stack).result().isPresent();
+            } catch (RuntimeException e) {
+                saved = false;
+            }
+            if (!saved) found.add(stack.getHoverName().getString() + " x" + stack.getCount());
+        }
+        return found;
+    }
+
+    /** Every stack of the logged inventory, armor included. */
+    public List<ItemStack> allStacks() {
+        var all = new ArrayList<ItemStack>(playerItems);
+        all.addAll(playerArmor);
+        return all;
     }
 
     /** Logged stacks whose item or components don't exist in this game (a removed mod); kept in the file as is. */

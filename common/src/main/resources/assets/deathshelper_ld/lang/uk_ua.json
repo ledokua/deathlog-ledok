@@ -21,6 +21,7 @@
   "deathshelper_ld.property.restored": "Відновлено",
   "deathshelper_ld.property.snapshot": "Знімок перед відновленням",
   "deathshelper_ld.property.deleted": "Видалено",
+  "deathshelper_ld.property.incomplete": "Не збережено (не буде відновлено)",
 
   "key.deathshelper_ld.open_log": "Відкрити журнал смертей",
 
@@ -55,6 +56,7 @@
   "deathshelper_ld.restore_confirm.grave": "Ці самі предмети потрапили й до могили. На серверах із Graves_LD відновлення спорожнює незабрану могилу, а забрана могила його блокує; деінде могила, що ще є чи вже пограбована, означає другий комплект.",
   "deathshelper_ld.restore_confirm.kept": "Предмети, що зберігаються після смерті (прив'язані слоти), повернулися з гравцем, і відновлення їх перезапише, а не подвоїть. Якщо гравець їх відтоді кудись прибрав, відновлення створить другу копію: спершу перевірте.",
   "deathshelper_ld.restore_confirm.already": "Уже відновлено: %s. Сервер відмовить у повторному відновленні; якщо це справді потрібно, скористайтеся /deaths restore <гравець> <номер> force.",
+  "deathshelper_ld.restore_confirm.incomplete": "Неповний запис: ці предмети не вдалося зберегти, і вони не повернуться: %s",
   "deathshelper_ld.restore_blocked.multiplayer": "Відновлення працює лише в одиночній грі (оператори відновлюють смерті на сервері через /deaths view)",
   "deathshelper_ld.restore_blocked.cheats": "Для відновлення потрібно ввімкнути чити",
   "deathshelper_ld.restore_blocked.remote": "Гравець має бути в мережі, а у вас — дозвіл deathshelper_ld.restore",
@@ -74,7 +76,12 @@
   "deathshelper_ld.command.list.entry": "Смерть №%s",
   "deathshelper_ld.command.list.restore": "[відновити]",
   "deathshelper_ld.command.list.restore.hover": "Відновити цю смерть",
+  "deathshelper_ld.command.list.delete": "[видалити]",
+  "deathshelper_ld.command.list.delete.hover": "Видалити цю смерть (вона переходить до журналу видалених)",
   "deathshelper_ld.command.list.found": "Смерті гравця %s: %s",
+  "deathshelper_ld.command.list.page": "Сторінка %s з %s",
+  "deathshelper_ld.command.list.older": "[давніші]",
+  "deathshelper_ld.command.list.newer": "[новіші]",
   "deathshelper_ld.command.restored": "Відновлено смерть №%s гравця %s",
   "deathshelper_ld.command.snapshot_taken": "Попередній інвентар гравця записано як запис №%s; відновіть його, щоб скасувати",
   "deathshelper_ld.snapshot.message": "Інвентар перед відновленням смерті №%s (відновив %s)",
@@ -86,6 +93,9 @@
   "deathshelper_ld.command.already_restored": "Смерть №%s уже відновлено (%s). Повторне відновлення дублює предмети; додайте до команди «force», щоб усе ж це зробити",
   "deathshelper_ld.command.deleted": "Видалено смерть №%s гравця %s",
   "deathshelper_ld.command.changed": "Журнал смертей тим часом змінився; відкрийте його знову через /deaths view",
+  "deathshelper_ld.command.invalid_id": "%s не є ідентифікатором смерті",
+  "deathshelper_ld.command.wrong_id": "Смерть №%s уже не та, що з ідентифікатором %s: журнал змінився. Виведіть його знову",
+  "deathshelper_ld.command.incomplete": "Неповне відновлення: ці предмети не вдалося зберегти разом зі смертю, і їх не повернуто: %s",
   "deathshelper_ld.command.too_large": "Ця смерть завелика для надсилання (величезні дані предметів); скористайтеся /deaths restore",
 
   "deathshelper_ld.config.title": "Налаштування DeathsHelper",

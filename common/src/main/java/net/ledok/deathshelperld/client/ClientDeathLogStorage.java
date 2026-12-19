@@ -86,7 +86,8 @@ public class ClientDeathLogStorage extends BaseDeathLogStorage implements DeathL
     public DeathInfo store(Component deathMessage, Player player) {
         var deathInfo = capture(deathMessage, player, location);
         deathInfos.add(deathInfo);
-        save(deathLogFile, deathInfos);
+        // only the new entry is encoded here (audit L5); the file is read and written on the IO thread
+        if (!isErrored()) append(deathLogFile, deathInfo);
         return deathInfo;
     }
 

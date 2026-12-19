@@ -127,6 +127,11 @@ LeDok: a hook into Eden_LD's staff audit (`eden_ld_staff_audit/`) needs a contra
   the loaded list.
 
 ### L2. No rate limiting on C2S requests
+**Status: fixed in 1.0.5.** Per-player token bucket on all C2S requests (burst 10, then 4/s; extra requests are
+dropped). Unauthorized and dropped requests are logged at most once a minute per player. Requests for a UUID with no
+log file are answered "changed" without loading or caching anything (`ServerDeathLogStorage#hasLog`). Left as is:
+`handleInfoRequest` still measures the exact NBT size before sending (`encodedSize`), because the 1 MiB payload
+limit needs the exact size; the rate limit now bounds that cost.
 - `DeathsHelperLdServer.java:296-320`
 - **Problem:**
   - Any modded client can spam requests. Each unauthorized one writes a WARN line, which means log spam.
@@ -137,6 +142,10 @@ LeDok: a hook into Eden_LD's staff audit (`eden_ld_staff_audit/`) needs a contra
   file.
 
 ### L3. Commands act by bare index with no fingerprint
+**Status: fixed in 1.0.5.** `/deaths list` shows each entry's id (its fingerprint, 8 hex digits), and its
+`[restore]` and new `[delete]` suggestions include it. `/deaths restore|delete <player> <index> <id>` refuses when
+the entry at that index has another id. The id stays optional, so typed commands without it keep working on the
+bare index (by choice, for compatibility; `latest` is unaffected).
 - `DeathsHelperLdServer.java:120-128, 150-151, 210-237`
 - **Problem:** the restore suggestion in `/deaths list` (SUGGEST_COMMAND) and `/deaths delete <i>` use plain indices.
   After a delete by someone else, or by the GUI, the same index points at a different death.
@@ -144,6 +153,14 @@ LeDok: a hook into Eden_LD's staff audit (`eden_ld_staff_audit/`) needs a contra
 - **Fix:** put the fingerprint (or a stable entry id or timestamp) in the command and check it, as the payloads do.
 
 ### L4. Some items are missing from the log, so a restore is incomplete
+**Status: partly fixed in 1.0.5.**
+- Fixed: stacks that cannot be saved are found when the death is captured. The entry gets an "incomplete" line
+  naming them, which shows in the GUI, in `/deaths list`, in the restore dialog and in the restore command's reply.
+  In the file, the slot keeps the item id and count under a placeholder key instead of becoming an empty slot. The
+  placeholder loads as unreadable, so it is kept and never restored as a stripped item.
+- Fixed: the README documents the covered slot sets.
+- Needs LeDok: capturing more inventories (Accessories, other mods' player slots, the cursor stack) is a scope
+  decision. It depends on which of those mods the packs use, and each needs its own soft integration.
 - `InventoryProperty.java:42-52, 120-125`
 - **Problem:**
   - A stack that fails `saveOptional` becomes an empty slot, with only an ERROR in the log. Examples: count > 99 from
@@ -154,6 +171,11 @@ LeDok: a hook into Eden_LD's staff audit (`eden_ld_staff_audit/`) needs a contra
 - **Fix:** flag entries that had unsaveable stacks, so the GUI shows "incomplete". Document the covered slot sets.
 
 ### L5. Server-thread work in small paths
+**Status: fixed in 1.0.5.**
+- The known-profile set is listed once at start and updated on every append.
+- `/deaths list` pages 5 entries, newest first, with `[older]`/`[newer]` links.
+- The client appends new deaths through `append()` on the IO thread. The client log is still unbounded; retention
+  is the same open M2 question for LeDok.
 - `DeathsHelperLdServer.java:251-262` / `ServerDeathLogStorage.java:62-75`
   - **Problem:** tab completion runs `Files.list` on the log folder on the server thread for every suggestion request.
   - **Fix:** cache the profile set and update it on append.
@@ -166,6 +188,8 @@ LeDok: a hook into Eden_LD's staff audit (`eden_ld_staff_audit/`) needs a contra
   - **Fix:** reuse `append()` on the client.
 
 ### L6. The live release is not reproducible from git
+**Status: fixed** by commit `09e28ad` (the live 1.0.1 state, with the wrapper). The wrapper jar's sha256 matches the
+official Gradle 9.7.0 checksum. Not done: a `v1.0.1` git tag, which waits for LeDok's OK.
 - Working tree vs HEAD.
 - **Problem:**
   - The 1.0.1 change (`append`, the lazy-load `flush()`) and the version bump are uncommitted.

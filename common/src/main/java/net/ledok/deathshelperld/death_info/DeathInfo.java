@@ -41,9 +41,11 @@ public class DeathInfo {
     public static final String DELETED_KEY = "deleted";
     /** {@link net.ledok.deathshelperld.death_info.properties.GameTimeProperty}: links the entry to the grave made in the same tick. */
     public static final String GAME_TIME_KEY = "game_time";
+    /** Set when some carried stacks could not be saved (audit L4): a restore of the entry gives them back only in part. */
+    public static final String INCOMPLETE_KEY = "incomplete";
 
     /** Display order after loading (NBT compounds don't keep insertion order); other keys follow alphabetically. */
-    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, SNAPSHOT_KEY, RESTORED_KEY, DELETED_KEY, INVENTORY_KEY);
+    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, INCOMPLETE_KEY, SNAPSHOT_KEY, RESTORED_KEY, DELETED_KEY, INVENTORY_KEY);
     private static final Comparator<String> KEY_COMPARATOR = Comparator
             .<String>comparingInt(key -> KEY_ORDER.contains(key) ? KEY_ORDER.indexOf(key) : KEY_ORDER.size())
             .thenComparing(Comparator.naturalOrder());
@@ -155,6 +157,11 @@ public class DeathInfo {
     /** True for a pre-restore snapshot rather than a death. */
     public boolean isSnapshot() {
         return getProperty(SNAPSHOT_KEY).isPresent();
+    }
+
+    /** The stacks that could not be saved with this entry, if any (audit L4). */
+    public Optional<String> incompleteMarker() {
+        return getProperty(INCOMPLETE_KEY).map(DeathInfoProperty::toSearchableString).filter(marker -> !marker.isBlank());
     }
 
     public boolean isRestored() {

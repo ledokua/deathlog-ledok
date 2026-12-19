@@ -21,6 +21,7 @@
   "deathshelper_ld.property.restored": "Restored",
   "deathshelper_ld.property.snapshot": "Snapshot before restore",
   "deathshelper_ld.property.deleted": "Deleted",
+  "deathshelper_ld.property.incomplete": "Not saved (missing from a restore)",
 
   "key.deathshelper_ld.open_log": "Open death log",
 
@@ -55,6 +56,7 @@
   "deathshelper_ld.restore_confirm.grave": "The same items also went into the grave. On servers with Graves_LD an unclaimed grave is emptied by the restore and a claimed one blocks it; elsewhere a grave that still exists or was looted means a second set.",
   "deathshelper_ld.restore_confirm.kept": "Items kept on death (soulbound slots) came back with the player and are overwritten by the restore, not doubled. If the player has put them away since, restoring makes a second copy: check first.",
   "deathshelper_ld.restore_confirm.already": "Already restored: %s. The server refuses a second restore; use /deaths restore <player> <index> force if you really mean it.",
+  "deathshelper_ld.restore_confirm.incomplete": "Incomplete: these items could not be saved and will not come back: %s",
   "deathshelper_ld.restore_blocked.multiplayer": "Restoring only works in singleplayer (operators restore server deaths with /deaths view)",
   "deathshelper_ld.restore_blocked.cheats": "Restoring needs cheats to be enabled",
   "deathshelper_ld.restore_blocked.remote": "Needs the player to be online and the deathshelper_ld.restore permission",
@@ -74,7 +76,12 @@
   "deathshelper_ld.command.list.entry": "Death #%s",
   "deathshelper_ld.command.list.restore": "[restore]",
   "deathshelper_ld.command.list.restore.hover": "Restore this death",
+  "deathshelper_ld.command.list.delete": "[delete]",
+  "deathshelper_ld.command.list.delete.hover": "Delete this death (it moves to the deleted log)",
   "deathshelper_ld.command.list.found": "Deaths of %s: %s",
+  "deathshelper_ld.command.list.page": "Page %s of %s",
+  "deathshelper_ld.command.list.older": "[older]",
+  "deathshelper_ld.command.list.newer": "[newer]",
   "deathshelper_ld.command.restored": "Restored death #%s of %s",
   "deathshelper_ld.command.snapshot_taken": "The player's previous inventory was logged as entry #%s; restore it to undo",
   "deathshelper_ld.snapshot.message": "Inventory before restoring death #%s (by %s)",
@@ -86,6 +93,9 @@
   "deathshelper_ld.command.already_restored": "Death #%s was already restored (%s). Restoring it again duplicates the items; add \"force\" to the command to do it anyway",
   "deathshelper_ld.command.deleted": "Deleted death #%s of %s",
   "deathshelper_ld.command.changed": "That death log changed meanwhile; reopen it with /deaths view",
+  "deathshelper_ld.command.invalid_id": "%s is not a death id",
+  "deathshelper_ld.command.wrong_id": "Death #%s is no longer the death with id %s: the log changed. List it again",
+  "deathshelper_ld.command.incomplete": "Incomplete restore: these items could not be saved with the death and were not given back: %s",
   "deathshelper_ld.command.too_large": "That death is too large to send (huge item data); use /deaths restore instead",
 
   "deathshelper_ld.config.title": "DeathsHelper Settings",
