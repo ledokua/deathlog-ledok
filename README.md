@@ -79,6 +79,8 @@ Stored in `config/deathshelper_ld.json`.
 - Client logs: `<instance>/deathshelper_ld/deaths_<hash>.dat` — one per singleplayer world (by folder name),
   per server (by address) and per LAN world or Realm (by name).
 - Server logs: `<world>/deathshelper_ld/<player uuid>.dat` — inside the world save, so they travel with backups.
+  Deleted entries move to `<world>/deathshelper_ld/deleted/<player uuid>.dat`; a restore first logs the player's
+  current inventory as a snapshot entry, so it can be undone.
 
 Both are uncompressed NBT. Entries and items whose mod is gone (a Trinkets entry on a pack without Trinkets,
 items of a removed mod) are kept untouched in the file and come back if the mod does.

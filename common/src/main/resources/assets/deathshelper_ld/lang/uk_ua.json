@@ -19,6 +19,8 @@
   "deathshelper_ld.property.curios.value": "предметів: %s",
   "deathshelper_ld.property.game_time": "Ігровий час",
   "deathshelper_ld.property.restored": "Відновлено",
+  "deathshelper_ld.property.snapshot": "Знімок перед відновленням",
+  "deathshelper_ld.property.deleted": "Видалено",
 
   "key.deathshelper_ld.open_log": "Відкрити журнал смертей",
 
@@ -74,6 +76,8 @@
   "deathshelper_ld.command.list.restore.hover": "Відновити цю смерть",
   "deathshelper_ld.command.list.found": "Смерті гравця %s: %s",
   "deathshelper_ld.command.restored": "Відновлено смерть №%s гравця %s",
+  "deathshelper_ld.command.snapshot_taken": "Попередній інвентар гравця записано як запис №%s; відновіть його, щоб скасувати",
+  "deathshelper_ld.snapshot.message": "Інвентар перед відновленням смерті №%s (відновив %s)",
   "deathshelper_ld.command.restored_forced": "Повторно відновлено смерть №%s гравця %s (примусово)",
   "deathshelper_ld.command.grave_claimed": "Могилу цієї смерті вже забрали, тож ці предмети в гравця є. Відновлення їх задублює; додайте до команди «force», щоб усе ж це зробити",
   "deathshelper_ld.command.grave_claimed_forced": "Могилу цієї смерті вже забрали: це примусове відновлення дублює її предмети",

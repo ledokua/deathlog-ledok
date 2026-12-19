@@ -18,6 +18,11 @@ None found.
 ## High
 
 ### H1. Restore is an unlimited full copy, so it duplicates items alongside Graves_LD
+**Status: fixed in 1.0.3** (with Graves_LD 1.0.4). A restored entry is marked and a repeat is refused unless forced. The
+GUI asks for confirmation. Graves_LD's `GraveRestoreApi` is called first: an unclaimed grave is emptied, a claimed one
+refuses the restore unless forced. Open: kept (soulbound) slots need Graves_LD to report them before a restore can skip
+them (the dialog warns staff); XP restore is still not optional.
+
 - `common/.../server/DeathsHelperLdServer.java:210-226` (command), `:322-339` (GUI payload), `:240-243`;
   `death_info/properties/InventoryProperty.java:79-89`; `death_info/properties/ScoreProperty.java:55-61`;
   `fabric/.../compat/TrinketComponentProperty.java:79-84`; `client/gui/DeathLogScreen.java:364-370`
@@ -43,6 +48,11 @@ None found.
 ## Medium
 
 ### M1. Restore silently destroys the target's current inventory, XP and trinkets
+**Status: fixed in 1.0.4.** Before every server restore (command and GUI), the target's current inventory, armor,
+offhand, XP and Trinkets/Curios are logged as a snapshot entry ("Inventory before restoring death #i (by X)"). Staff
+are told its index, and restoring it undoes the restore. `latest` skips snapshots. Open (needs LeDok): a merge mode that
+hands the items over instead of replacing; the singleplayer restore takes no snapshot.
+
 - `InventoryProperty.java:79-89` (`inventory.clearContent()`), `ScoreProperty.java:55-61` (sets XP absolutely),
   `TrinketComponentProperty.java:79-84` (`readFromNbt` overwrites the slots)
 - **Problem:** restoring replaces the target's inventory. Everything the player gathered since respawning is deleted,
@@ -54,6 +64,15 @@ None found.
   message). Better still, offer a merge mode that hands the items over and drops the overflow at the player.
 
 ### M2. Unbounded data growth, plus O(n) work per death and per first view
+**Status: partly fixed in 1.0.4; the rest needs LeDok.**
+- Fixed: logs are read and decoded on the IO thread, never on the server thread. Commands and GUI requests continue
+  when the log is loaded. The load runs after any queued writes, so the global 10 s `flush()` is gone, which also
+  closes L1. Deaths recorded during a load are merged in.
+- Fixed: at most 32 decoded logs stay in memory (least recently used dropped, re-read on demand).
+- Needs LeDok: a retention limit (cap per player and/or maximum age), because it deletes evidence, and compressed
+  files, because older versions could no longer read them after a downgrade. Until then files still grow, and each
+  append still rewrites the player's file (on the IO thread).
+
 - `server/ServerDeathLogStorage.java:49-59, 93-103`; `storage/BaseDeathLogStorage.java:117-148, 174-180`
 - **Problem:**
   - There is no retention limit, age-out or per-player cap. Every death stores a full inventory, including shulker and
@@ -78,6 +97,11 @@ None found.
   - Evict cached lists (LRU, or on log-out of the viewer).
 
 ### M3. GUI restore/delete leave no staff-visible audit trail, and deletes are permanent
+**Status: fixed in 1.0.4, except the Eden_LD hook.** GUI restores, deletes and grave notes are now broadcast to ops
+(and the server log) like the commands. Deleted entries (command and GUI) are appended to
+`<world>/deathshelper_ld/deleted/<uuid>.dat`, marked with who deleted them and when, instead of being lost. Needs
+LeDok: a hook into Eden_LD's staff audit (`eden_ld_staff_audit/`) needs a contract with Eden_LD.
+
 - `DeathsHelperLdServer.java:336-338, 341-349` vs `:224, :235`
 - **Problem:**
   - Command restore/delete broadcast to ops (`sendSuccess(..., true)`). The GUI paths only write an INFO line to the
@@ -93,6 +117,8 @@ None found.
 ## Low
 
 ### L1. A flush timeout can lose a death record
+**Status: fixed in 1.0.4 as a side effect of M2** (no flush before loading; deaths recorded during a load are merged).
+
 - `ServerDeathLogStorage.java:49-59` with `BaseDeathLogStorage.java:174-180`
 - **Problem:** if `flush()` times out (10 s IO backlog), the file is loaded before a queued append lands. The new death
   is missing from memory. The next `delete` then `save()`s the full in-memory list over the file, erasing that death.

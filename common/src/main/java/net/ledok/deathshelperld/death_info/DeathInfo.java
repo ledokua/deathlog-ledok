@@ -35,11 +35,15 @@ public class DeathInfo {
      * view and in summaries, survives older versions of the mod, and leaves {@link #fingerprint()} unchanged.
      */
     public static final String RESTORED_KEY = "restored";
+    /** Set on entries that log a player's inventory before a restore overwrote it (not a death; skipped by "latest"). */
+    public static final String SNAPSHOT_KEY = "snapshot";
+    /** Set on entries moved to the deleted log: who deleted them and when. */
+    public static final String DELETED_KEY = "deleted";
     /** {@link net.ledok.deathshelperld.death_info.properties.GameTimeProperty}: links the entry to the grave made in the same tick. */
     public static final String GAME_TIME_KEY = "game_time";
 
     /** Display order after loading (NBT compounds don't keep insertion order); other keys follow alphabetically. */
-    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, RESTORED_KEY, INVENTORY_KEY);
+    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, SNAPSHOT_KEY, RESTORED_KEY, DELETED_KEY, INVENTORY_KEY);
     private static final Comparator<String> KEY_COMPARATOR = Comparator
             .<String>comparingInt(key -> KEY_ORDER.contains(key) ? KEY_ORDER.indexOf(key) : KEY_ORDER.size())
             .thenComparing(Comparator.naturalOrder());
@@ -146,6 +150,11 @@ public class DeathInfo {
     /** Who restored this entry and when ("2026-12-20 18:04:11 by Steve"; earlier restores follow after "; "), if anyone did. */
     public Optional<String> restoredMarker() {
         return getProperty(RESTORED_KEY).map(DeathInfoProperty::toSearchableString).filter(marker -> !marker.isBlank());
+    }
+
+    /** True for a pre-restore snapshot rather than a death. */
+    public boolean isSnapshot() {
+        return getProperty(SNAPSHOT_KEY).isPresent();
     }
 
     public boolean isRestored() {

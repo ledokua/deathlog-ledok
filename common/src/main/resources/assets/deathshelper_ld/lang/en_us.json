@@ -19,6 +19,8 @@
   "deathshelper_ld.property.curios.value": "%s items",
   "deathshelper_ld.property.game_time": "Game time",
   "deathshelper_ld.property.restored": "Restored",
+  "deathshelper_ld.property.snapshot": "Snapshot before restore",
+  "deathshelper_ld.property.deleted": "Deleted",
 
   "key.deathshelper_ld.open_log": "Open death log",
 
@@ -74,6 +76,8 @@
   "deathshelper_ld.command.list.restore.hover": "Restore this death",
   "deathshelper_ld.command.list.found": "Deaths of %s: %s",
   "deathshelper_ld.command.restored": "Restored death #%s of %s",
+  "deathshelper_ld.command.snapshot_taken": "The player's previous inventory was logged as entry #%s; restore it to undo",
+  "deathshelper_ld.snapshot.message": "Inventory before restoring death #%s (by %s)",
   "deathshelper_ld.command.restored_forced": "Restored death #%s of %s again (forced)",
   "deathshelper_ld.command.grave_claimed": "The grave of this death was already claimed, so the player has those items. Restoring would duplicate them; add \"force\" to the command to do it anyway",
   "deathshelper_ld.command.grave_claimed_forced": "The grave of this death was already claimed: this forced restore duplicates its items",

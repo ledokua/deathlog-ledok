@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.4
+
+- Servers read a player's log on the IO thread when it is first needed, instead of stalling the server thread
+  (and waiting for every other player's pending writes). Only the 32 most recently used logs stay in memory.
+- Before a restore, the player's current inventory is logged as a snapshot entry, so a mistaken restore can be
+  undone by restoring the snapshot. `/deaths restore <player> latest` skips snapshots.
+- Restores and deletes from the screen are announced to operators and the server log, like the commands.
+- Deleted entries are kept in `<world>/deathshelper_ld/deleted/<uuid>.dat` (with who deleted them and when).
+
 ## 1.0.3
 
 Restores no longer hand out a second copy of a death's items (audit H1).

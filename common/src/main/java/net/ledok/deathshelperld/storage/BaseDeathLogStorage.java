@@ -23,6 +23,8 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -168,6 +170,25 @@ public abstract class BaseDeathLogStorage {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Reads a log file on the IO thread, after every save and append queued before it (so nothing still being written
+     * is missed), and hands the result ({@code null} if unreadable, see {@link #load}) to {@code done} on
+     * {@code mainThread}. Decoding happens on the IO thread too: it was a server-thread stall of up to 160 ms on live.
+     */
+    protected void loadAsync(Path file, Executor mainThread, Consumer<@Nullable List<DeathInfo>> done) {
+        IO.execute(() -> {
+            List<DeathInfo> loaded;
+            try {
+                loaded = load(file);
+            } catch (RuntimeException e) {
+                LOGGER.error("Failed to read death log {}", file, e);
+                loaded = null;
+            }
+            final var result = loaded;
+            mainThread.execute(() -> done.accept(result));
+        });
     }
 
     /** Waits (briefly) for queued saves; called when a world or server shuts down. */
