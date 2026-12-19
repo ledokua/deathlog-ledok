@@ -179,6 +179,11 @@ public abstract class BaseDeathLogStorage {
         }
     }
 
+    /** The current time as entries store it ({@link DeathInfo#TIME_OF_DEATH_KEY}, restore markers). */
+    public static String now() {
+        return LocalDateTime.now().format(TIME_FORMAT);
+    }
+
     /** The properties every death gets, plus those of {@link SpecialPropertyProvider}s. */
     protected DeathInfo capture(Component deathMessage, Player player, LocationProperty location) {
         final DeathInfo deathInfo = new DeathInfo();
@@ -190,7 +195,8 @@ public abstract class BaseDeathLogStorage {
         deathInfo.setProperty(DeathInfo.LOCATION_KEY, location);
         deathInfo.setProperty(DeathInfo.SCORE_KEY, new ScoreProperty(player.getScore(), player.experienceLevel, player.experienceProgress, player.totalExperience));
         deathInfo.setProperty(DeathInfo.DEATH_MESSAGE_KEY, new StringProperty("deathshelper_ld.property.death_message", deathMessage.getString()));
-        deathInfo.setProperty(DeathInfo.TIME_OF_DEATH_KEY, new StringProperty("deathshelper_ld.property.time_of_death", LocalDateTime.now().format(TIME_FORMAT)));
+        deathInfo.setProperty(DeathInfo.GAME_TIME_KEY, new GameTimeProperty(player.level().getGameTime()));
+        deathInfo.setProperty(DeathInfo.TIME_OF_DEATH_KEY, new StringProperty("deathshelper_ld.property.time_of_death", now()));
 
         SpecialPropertyProvider.apply(deathInfo, player);
 

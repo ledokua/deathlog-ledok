@@ -17,6 +17,7 @@ public final class DeathInfoPropertyTypes {
     public static final DeathInfoPropertyType<?> LOCATION = register(LocationProperty.Type.INSTANCE);
     public static final DeathInfoPropertyType<?> SCORE = register(ScoreProperty.Type.INSTANCE);
     public static final DeathInfoPropertyType<?> STRING = register(StringProperty.Type.INSTANCE);
+    public static final DeathInfoPropertyType<?> GAME_TIME = register(GameTimeProperty.Type.INSTANCE);
 
     private DeathInfoPropertyTypes() {}
 

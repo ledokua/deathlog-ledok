@@ -81,6 +81,12 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
         save(file(profile), getDeathInfoList(profile));
     }
 
+    /** Marks an entry as restored and saves the log, so the same death is not restored twice by mistake. */
+    public void markRestored(DeathInfo info, UUID profile, String by) {
+        info.markRestored(by, now());
+        save(profile);
+    }
+
     public void delete(DeathInfo info, UUID profile) {
         if (getDeathInfoList(profile).remove(info)) save(profile);
     }

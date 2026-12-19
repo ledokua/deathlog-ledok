@@ -4,6 +4,7 @@ import net.ledok.deathshelperld.DeathsHelperText;
 import net.ledok.deathshelperld.DeathsHelperLd;
 import net.ledok.deathshelperld.death_info.properties.InventoryProperty;
 import net.ledok.deathshelperld.death_info.properties.MissingDeathInfoProperty;
+import net.ledok.deathshelperld.death_info.properties.StringProperty;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
@@ -29,9 +30,16 @@ public class DeathInfo {
     public static final String DEATH_MESSAGE_KEY = "death_message";
     public static final String TIME_OF_DEATH_KEY = "time_of_death";
     public static final String INVENTORY_KEY = "inventory";
+    /**
+     * Set once an entry has been restored ({@link #markRestored}): a {@link StringProperty}, so it shows in the info
+     * view and in summaries, survives older versions of the mod, and leaves {@link #fingerprint()} unchanged.
+     */
+    public static final String RESTORED_KEY = "restored";
+    /** {@link net.ledok.deathshelperld.death_info.properties.GameTimeProperty}: links the entry to the grave made in the same tick. */
+    public static final String GAME_TIME_KEY = "game_time";
 
     /** Display order after loading (NBT compounds don't keep insertion order); other keys follow alphabetically. */
-    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, INVENTORY_KEY);
+    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, RESTORED_KEY, INVENTORY_KEY);
     private static final Comparator<String> KEY_COMPARATOR = Comparator
             .<String>comparingInt(key -> KEY_ORDER.contains(key) ? KEY_ORDER.indexOf(key) : KEY_ORDER.size())
             .thenComparing(Comparator.naturalOrder());
@@ -133,6 +141,22 @@ public class DeathInfo {
         for (var property : properties.values()) {
             if (property instanceof RestorableDeathInfoProperty restorable) restorable.restore(player);
         }
+    }
+
+    /** Who restored this entry and when ("2026-12-20 18:04:11 by Steve"; earlier restores follow after "; "), if anyone did. */
+    public Optional<String> restoredMarker() {
+        return getProperty(RESTORED_KEY).map(DeathInfoProperty::toSearchableString).filter(marker -> !marker.isBlank());
+    }
+
+    public boolean isRestored() {
+        return restoredMarker().isPresent();
+    }
+
+    /** Records a restore; a forced repeat keeps the earlier ones after the newest. */
+    public void markRestored(String by, String at) {
+        var marker = at + " by " + by;
+        var previous = restoredMarker();
+        setProperty(RESTORED_KEY, new StringProperty("deathshelper_ld.property.restored", previous.map(p -> marker + "; " + p).orElse(marker)));
     }
 
     public void setProperty(String property, DeathInfoProperty value) {

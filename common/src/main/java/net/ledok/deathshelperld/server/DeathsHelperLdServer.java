@@ -14,6 +14,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.Dynamic2CommandExceptionType;
 import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import net.minecraft.ChatFormatting;
@@ -21,6 +22,13 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.GameProfileArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.ledok.deathshelperld.death_info.properties.CoordinatesProperty;
+import net.ledok.deathshelperld.death_info.properties.GameTimeProperty;
+import net.ledok.deathshelperld.death_info.properties.StringProperty;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.ClickEvent;
@@ -70,6 +78,7 @@ public final class DeathsHelperLdServer {
     private static final SimpleCommandExceptionType NO_DEATHS = new SimpleCommandExceptionType(DeathsHelperText.translatable("deathshelper_ld.command.no_deaths"));
     private static final DynamicCommandExceptionType PLAYER_DEAD = new DynamicCommandExceptionType(o -> DeathsHelperText.translatable("deathshelper_ld.command.dead", ((GameProfile) o).getName()));
     private static final SimpleCommandExceptionType NOT_ACTIVE = new SimpleCommandExceptionType(DeathsHelperText.translatable("deathshelper_ld.command.not_active"));
+    private static final Dynamic2CommandExceptionType ALREADY_RESTORED = new Dynamic2CommandExceptionType((index, marker) -> DeathsHelperText.translatable("deathshelper_ld.command.already_restored", index, marker));
     private static final SimpleCommandExceptionType NO_CLIENT_MOD = new SimpleCommandExceptionType(DeathsHelperText.translatable("deathshelper_ld.command.no_client_mod"));
 
     private static @Nullable ServerDeathLogStorage storage;
@@ -120,8 +129,10 @@ public final class DeathsHelperLdServer {
                 .then(literal("restore").requires(requires(PERMISSION_RESTORE))
                         .then(profileArgument()
                                 .then(argument("index", IntegerArgumentType.integer(0))
-                                        .executes(context -> executeRestore(context, IntegerArgumentType.getInteger(context, "index"))))
-                                .then(literal("latest").executes(context -> executeRestore(context, -1)))))
+                                        .executes(context -> executeRestore(context, IntegerArgumentType.getInteger(context, "index"), false))
+                                        .then(literal("force").executes(context -> executeRestore(context, IntegerArgumentType.getInteger(context, "index"), true))))
+                                .then(literal("latest").executes(context -> executeRestore(context, -1, false))
+                                        .then(literal("force").executes(context -> executeRestore(context, -1, true))))))
                 .then(literal("delete").requires(requires(PERMISSION_DELETE))
                         .then(profileArgument()
                                 .then(argument("index", IntegerArgumentType.integer(0))
@@ -207,7 +218,11 @@ public final class DeathsHelperLdServer {
         );
     }
 
-    private static int executeRestore(CommandContext<CommandSourceStack> context, int requestedIndex) throws CommandSyntaxException {
+    /**
+     * The log copies the items that also go into the player's grave (or drop), so every restore of the same entry
+     * creates another full set: a restored entry is refused again unless {@code force} is given.
+     */
+    private static int executeRestore(CommandContext<CommandSourceStack> context, int requestedIndex, boolean force) throws CommandSyntaxException {
         final var targetProfile = getProfile(context);
         final var deathInfoList = activeStorage().getDeathInfoList(targetProfile.getId());
 
@@ -219,9 +234,14 @@ public final class DeathsHelperLdServer {
         if (deathInfoList.isEmpty()) throw NO_DEATHS.create();
         final int index = requestedIndex < 0 ? deathInfoList.size() - 1 : requestedIndex;
         if (index >= deathInfoList.size()) throw INVALID_INDEX.create(index);
+        final var info = deathInfoList.get(index);
+        if (!force && info.isRestored()) throw ALREADY_RESTORED.create(index, info.restoredMarker().orElse(""));
+        var grave = settleGrave(info, targetPlayer, force, context.getSource().getTextName());
+        if (grave.refusal() != null) throw new SimpleCommandExceptionType(grave.refusal()).create();
+        if (grave.note() != null) context.getSource().sendSuccess(grave::note, true);
 
-        restore(deathInfoList.get(index), targetPlayer);
-        context.getSource().sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.restored", index, targetProfile.getName()), true);
+        restore(info, targetPlayer, context.getSource().getTextName());
+        context.getSource().sendSuccess(() -> DeathsHelperText.translatable(force ? "deathshelper_ld.command.restored_forced" : "deathshelper_ld.command.restored", index, targetProfile.getName()), true);
         return 1;
     }
 
@@ -236,10 +256,46 @@ public final class DeathsHelperLdServer {
         return 1;
     }
 
-    /** Restores from a copy: the logged entry's stacks must never end up in a live inventory. */
-    private static void restore(DeathInfo info, ServerPlayer target) {
+    /** What {@link #settleGrave} decided: a refusal (restore must not happen), or an optional note for the staff member. */
+    private record GraveOutcome(@Nullable Component refusal, @Nullable Component note) {
+        static final GraveOutcome PROCEED = new GraveOutcome(null, null);
+    }
+
+    /**
+     * Deals with the Graves_LD grave made for this death (audit H1), before a restore: an unclaimed grave is emptied so
+     * the restore is the only copy, a claimed one refuses the restore unless forced (the player already has the items),
+     * a destroyed or missing one lets it through, which is what restores are for. Without Graves_LD nothing changes.
+     */
+    private static GraveOutcome settleGrave(DeathInfo info, ServerPlayer target, boolean force, String staffName) {
+        var position = info.getProperty(DeathInfo.COORDINATES_KEY).orElse(null) instanceof CoordinatesProperty coordinates ? coordinates.coordinates() : null;
+        var dimensionId = info.getProperty(DeathInfo.DIMENSION_KEY).orElse(null) instanceof StringProperty dimension ? ResourceLocation.tryParse(dimension.data()) : null;
+        if (position == null || dimensionId == null) return GraveOutcome.PROCEED;
+        long gameTime = info.getProperty(DeathInfo.GAME_TIME_KEY).orElse(null) instanceof GameTimeProperty time ? time.ticks() : -1;
+
+        var match = GraveLink.find(target.server, target.getUUID(), ResourceKey.create(Registries.DIMENSION, dimensionId), position, gameTime);
+        return switch (match.state()) {
+            case UNAVAILABLE, NONE, DESTROYED -> GraveOutcome.PROCEED;
+            case CLAIMED -> force
+                    ? new GraveOutcome(null, DeathsHelperText.translatable("deathshelper_ld.command.grave_claimed_forced"))
+                    : new GraveOutcome(DeathsHelperText.translatable("deathshelper_ld.command.grave_claimed"), null);
+            case UNCLAIMED -> match.graveId() != null && GraveLink.consumeForRestore(target.server, match.graveId(), staffName)
+                    ? new GraveOutcome(null, DeathsHelperText.translatable("deathshelper_ld.command.grave_emptied", target.getName().getString(), describe(match.gravePos() != null ? match.gravePos() : position)))
+                    : new GraveOutcome(DeathsHelperText.translatable("deathshelper_ld.command.grave_busy"), null);
+        };
+    }
+
+    private static String describe(BlockPos pos) {
+        return pos.getX() + " " + pos.getY() + " " + pos.getZ();
+    }
+
+    /**
+     * Restores from a copy (the logged entry's stacks must never end up in a live inventory), then marks the entry as
+     * restored by {@code by}.
+     */
+    private static void restore(DeathInfo info, ServerPlayer target, String by) {
         var registries = target.server.registryAccess();
         info.copy(registries, registries).restore(target);
+        if (storage != null) storage.markRestored(info, target.getUUID(), by);
     }
 
     private static GameProfile getProfile(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
@@ -333,7 +389,21 @@ public final class DeathsHelperLdServer {
             return;
         }
 
-        restore(info, target);
+        if (info.isRestored()) {
+            // the GUI never forces: a repeat restore duplicates items, staff who really mean it use the command
+            player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.already_restored", request.index(), info.restoredMarker().orElse("")), ChatFormatting.RED));
+            return;
+        }
+
+        // the GUI never forces either: a claimed grave means the player already has the items
+        var grave = settleGrave(info, target, false, player.getName().getString());
+        if (grave.refusal() != null) {
+            player.sendSystemMessage(prefixed(grave.refusal().copy(), ChatFormatting.RED));
+            return;
+        }
+        if (grave.note() != null) player.sendSystemMessage(prefixed(grave.note().copy(), ChatFormatting.GRAY));
+
+        restore(info, target, player.getName().getString());
         player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.restored", request.index(), target.getName().getString()), ChatFormatting.GRAY));
         DeathsHelperLd.LOGGER.info("{} restored death #{} of {}", player.getName().getString(), request.index(), target.getName().getString());
     }

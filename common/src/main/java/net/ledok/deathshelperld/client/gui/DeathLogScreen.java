@@ -337,7 +337,7 @@ public class DeathLogScreen extends CanvasScreen {
         int fingerprint = info.fingerprint();
 
         var menu = ContextMenu.create();
-        menu.item(new ContextMenu.Item(Component.translatable("deathshelper_ld.action.restore"), () -> restore(index, fingerprint), restoreBlockedReason == null));
+        menu.item(new ContextMenu.Item(Component.translatable("deathshelper_ld.action.restore"), () -> confirmRestore(locate(index, fingerprint)), restoreBlockedReason == null));
         if (coordinates(info) != null) {
             menu.item(new ContextMenu.Item(Component.translatable("deathshelper_ld.action.copy_coordinates"), () -> copyPosition(index, fingerprint, false), true));
         }
@@ -367,6 +367,45 @@ public class DeathLogScreen extends CanvasScreen {
 
         storage.restore(at);
         Toast.text(canvas, Component.translatable("deathshelper_ld.restore_requested"), canvas.theme().accent());
+    }
+
+    /**
+     * A restore hands out a second copy of items that are usually also in the grave, and replaces the target's current
+     * inventory: ask first, like delete does.
+     */
+    private void confirmRestore(int index) {
+        var info = entry(index);
+        if (info == null || restoreBlockedReason != null) return;
+        int fingerprint = info.fingerprint();
+
+        Theme t = canvas.theme();
+        float width = Math.min(280, canvas.width() - 20);
+        int textWidth = (int) (width - 20);
+
+        Flex dialog = Flex.column().gap(6).padding(Insets.of(10));
+        dialog.sizing(Sizing.fixed(width), Sizing.content());
+        dialog.background(r -> t.widgets().popup().create(0, 0, r.width(), r.height()));
+        dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.title")).color(t.ink()).shadow(true).maxWidth(textWidth));
+        dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.body", info.getListName())).color(t.inkMid()).maxWidth(textWidth));
+        dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.grave")).color(t.inkMid()).maxWidth(textWidth));
+        dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.kept")).color(t.inkMid()).maxWidth(textWidth));
+        info.restoredMarker().ifPresent(marker -> dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.already", marker)
+                .withStyle(ChatFormatting.RED)).maxWidth(textWidth)));
+        dialog.item(TextNode.of(info.getTitle()).color(t.inkDim()).maxWidth(textWidth));
+
+        Modal[] modal = new Modal[1];
+        Flex buttons = dialog.item(Flex.row().gap(4));
+        buttons.sizing(Sizing.fill(), Sizing.content());
+        buttons.margins(Insets.of(4, 0, 0, 0));
+        buttons.spacer();
+        buttons.item(dialogButton(Component.translatable("gui.cancel"), () -> modal[0].close()));
+        buttons.item(dialogButton(Component.translatable("deathshelper_ld.action.restore"), () -> {
+            modal[0].close();
+            restore(index, fingerprint);
+        }));
+
+        dialog.layoutIn(-1, -1);
+        modal[0] = Modal.open(canvas, dialog);
     }
 
     private void copyPosition(int index, int fingerprint, boolean teleport) {
@@ -498,7 +537,7 @@ public class DeathLogScreen extends CanvasScreen {
         content.sizing(Sizing.fill(), Sizing.content());
 
         Flex actions = Flex.row().gap(3);
-        Button restore = actions.item(actionButton(Component.translatable("deathshelper_ld.action.restore"), () -> restore(index, fingerprint)));
+        Button restore = actions.item(actionButton(Component.translatable("deathshelper_ld.action.restore"), () -> confirmRestore(locate(index, fingerprint))));
         restore.enabled(restoreBlockedReason == null);
         if (restoreBlockedReason != null) restore.tooltip(restoreBlockedReason);
         float actionsWidth = restore.width();
