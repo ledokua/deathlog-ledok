@@ -89,8 +89,10 @@ Both are uncompressed NBT. Entries and items whose mod is gone (a Trinkets entry
 items of a removed mod) are kept untouched in the file and come back if the mod does.
 
 **What is recorded:** the 36 main slots, the 4 armor slots, the offhand, and Trinkets (Fabric) or Curios (NeoForge)
-slots. Not recorded: other mods' extra player slots (Accessories, backpack slots and the like) and the item held on
-the cursor. A stack that cannot be saved (for example a count over 99 from a storage mod) is named on the entry as
+slots. Stacks that a mod keeps in the player inventory itself, beyond those places (Prisms_LD's backpack), are recorded
+and restored too; if a restore finds no place for one, it drops at the player, for them alone and without despawning.
+Not recorded: other mods' separate player slots (Accessories, backpack slots and the like) and the item held on the
+cursor. A stack that cannot be saved (for example a count over 99 from a storage mod) is named on the entry as
 *Not saved*, and a restore of that entry warns that it is incomplete.
 
 ## Compatibility
@@ -98,6 +100,8 @@ the cursor. A stack that cannot be saved (for example a count over 99 from a sto
 - **Trinkets** (Fabric) and **Curios** (NeoForge): accessory slots are recorded, shown and restored.
 - **Graves_LD** 1.0.4+ (Fabric, optional, found at runtime): before a server restore, an unclaimed grave of that
   death is emptied so the restore is the only copy, and a claimed grave refuses the restore unless `force` is given.
+  Items that only the grave had go to the player as well; a grave that can't be read is not emptied, and the restore is
+  refused.
   Items kept on death (soulbound slots) are overwritten by a restore, not doubled, unless the player has put them
   away since respawning.
 - **Mod Menu** (Fabric): config button.

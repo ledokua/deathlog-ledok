@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.6
+
+- Deaths record every stack the player carries, also those that other mods keep in places beyond Minecraft's 41
+  (Prisms_LD's backpack), and a restore gives them all back. Before, a restore deleted such stacks and the snapshot
+  taken before it did not have them either.
+- If the inventory has no place for a recorded stack (that mod was removed), it goes to a free place. What still does not fit
+  drops at the player: only they can pick it up, it does not despawn, and staff are told how many stacks it is.
+- With Graves_LD, a restore compares the death's unclaimed grave with the entry before emptying it. Stacks that only the
+  grave has (deaths logged before 1.0.6, other mods' slots, stacks that could not be saved) go to the player too. A
+  grave that can't be read is left alone and the restore is refused.
+- The death log screen shows the extra stacks below the inventory (up to 270). An entry too large for one packet is
+  sent with fewer of them instead of not at all, and the screen says how many are not shown.
+- Entries without extra stacks are stored exactly as before, and older entries load and restore as before.
+- Going back to 1.0.5: it reads the new entries and keeps their extra stacks in the file, but doesn't show them, and a
+  restore with 1.0.5 doesn't return them. Its own new entries don't record extra stacks.
+
 ## 1.0.5
 
 Fixes for the Low findings of the 2026-12-19 audit.

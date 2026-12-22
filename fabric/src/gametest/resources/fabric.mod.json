@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "deathshelper_ld_gametest",
+  "version": "1.0.0",
+  "name": "DeathsHelper_LD game tests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "net.ledok.deathshelperld.fabric.gametest.RestoreGameTests"
+    ]
+  },
+  "depends": {
+    "deathshelper_ld": "*"
+  }
+}

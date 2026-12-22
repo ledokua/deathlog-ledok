@@ -76,11 +76,12 @@ public class TrinketComponentProperty implements RestorableDeathInfoProperty, It
     }
 
     @Override
-    public void restore(ServerPlayer player) {
+    public int restore(ServerPlayer player) {
         TrinketsApi.getTrinketComponent(player).ifPresent(component -> {
             component.readFromNbt(this.componentNbt.copy(), player.registryAccess());
             TrinketsApi.TRINKET_COMPONENT.sync(player);
         });
+        return 0;
     }
 
     public static void apply(DeathInfo info, Player player) {

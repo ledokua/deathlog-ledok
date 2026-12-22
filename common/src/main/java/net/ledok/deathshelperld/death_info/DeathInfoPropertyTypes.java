@@ -13,6 +13,7 @@ public final class DeathInfoPropertyTypes {
     private static final Map<ResourceLocation, DeathInfoPropertyType<?>> TYPES = new LinkedHashMap<>();
 
     public static final DeathInfoPropertyType<?> INVENTORY = register(InventoryProperty.Type.INSTANCE);
+    public static final DeathInfoPropertyType<?> EXTRA_ITEMS = register(ExtraItemsProperty.Type.INSTANCE);
     public static final DeathInfoPropertyType<?> COORDINATES = register(CoordinatesProperty.Type.INSTANCE);
     public static final DeathInfoPropertyType<?> LOCATION = register(LocationProperty.Type.INSTANCE);
     public static final DeathInfoPropertyType<?> SCORE = register(ScoreProperty.Type.INSTANCE);

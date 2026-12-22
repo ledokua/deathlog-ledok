@@ -21,7 +21,19 @@ base {
     archivesName = "${rootProject.archives_base_name}-fabric"
 }
 
+// Server game tests (`:fabric:runGametest`), a mod of their own so nothing of them ends up in the release jar.
+sourceSets {
+    gametest {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
 dependencies {
+    // `-PtestMods=<path>,<path>`: more mods for a dev run, e.g. Prisms_LD (an inventory with places behind Minecraft's
+    // 41) or Graves_LD. Mods inside those jars are not loaded; list them too.
+    if (project.hasProperty('testMods')) modLocalRuntime files(project.property('testMods').split(','))
+
     minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
@@ -30,7 +42,9 @@ dependencies {
     // Dev runtime + jar-in-jar for the release jar (one download for users; Fabric Loader keeps the newest
     // copy if VectorLib is also installed standalone). The Fabric jar already carries VectorLib's common
     // classes, hence not transitive.
-    modImplementation("net.ledok:VectorLib-fabric:${rootProject.vectorlib_version}") { transitive = false }
+    // `-PvectorlibJar=<path>`: another version for a dev run (a mod in -PtestMods may need a newer one)
+    if (project.hasProperty('vectorlibJar')) modImplementation files(project.property('vectorlibJar'))
+    else modImplementation("net.ledok:VectorLib-fabric:${rootProject.vectorlib_version}") { transitive = false }
     include "net.ledok:VectorLib-fabric:${rootProject.vectorlib_version}"
 
     // Optional integrations; each activates only when its mod is present.
@@ -71,6 +85,16 @@ loom {
             }
         }
         server { ideConfigGenerated = true; runDir = "run-server" }
+        gametest {
+            server()
+            name "Game tests"
+            source sourceSets.gametest
+            vmArg "-Dfabric-api.gametest"
+            vmArg "-Dfabric-api.gametest.report-file=${layout.buildDirectory.get().asFile}/gametest-report.xml"
+            // Cardinal Components kicks the mock players, whose client answers nothing
+            vmArg "-Dfabric.debug.disableModIds=trinkets,cardinal-components-base,cardinal-components-entity"
+            runDir "build/gametest"
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package net.ledok.deathshelperld.death_info;
 
 import net.ledok.deathshelperld.DeathsHelperText;
 import net.ledok.deathshelperld.DeathsHelperLd;
+import net.ledok.deathshelperld.death_info.properties.ExtraItemsProperty;
 import net.ledok.deathshelperld.death_info.properties.InventoryProperty;
 import net.ledok.deathshelperld.death_info.properties.MissingDeathInfoProperty;
 import net.ledok.deathshelperld.death_info.properties.StringProperty;
@@ -44,8 +45,8 @@ public class DeathInfo {
     /** Set when some carried stacks could not be saved (audit L4): a restore of the entry gives them back only in part. */
     public static final String INCOMPLETE_KEY = "incomplete";
 
-    /** Display order after loading (NBT compounds don't keep insertion order); other keys follow alphabetically. */
-    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, INCOMPLETE_KEY, SNAPSHOT_KEY, RESTORED_KEY, DELETED_KEY, INVENTORY_KEY);
+    /** Display and restore order after loading (NBT compounds don't keep insertion order; the inventory is cleared first); other keys follow alphabetically. */
+    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, INCOMPLETE_KEY, SNAPSHOT_KEY, RESTORED_KEY, DELETED_KEY, INVENTORY_KEY, ExtraItemsProperty.KEY);
     private static final Comparator<String> KEY_COMPARATOR = Comparator
             .<String>comparingInt(key -> KEY_ORDER.contains(key) ? KEY_ORDER.indexOf(key) : KEY_ORDER.size())
             .thenComparing(Comparator.naturalOrder());
@@ -143,10 +144,13 @@ public class DeathInfo {
 
     // -- data
 
-    public void restore(ServerPlayer player) {
+    /** @return how many stacks had no place and were dropped at the player instead */
+    public int restore(ServerPlayer player) {
+        int dropped = 0;
         for (var property : properties.values()) {
-            if (property instanceof RestorableDeathInfoProperty restorable) restorable.restore(player);
+            if (property instanceof RestorableDeathInfoProperty restorable) dropped += restorable.restore(player);
         }
+        return dropped;
     }
 
     /** Who restored this entry and when ("2026-12-20 18:04:11 by Steve"; earlier restores follow after "; "), if anyone did. */

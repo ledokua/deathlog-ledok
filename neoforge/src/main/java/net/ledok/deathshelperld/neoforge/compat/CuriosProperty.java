@@ -76,7 +76,7 @@ public class CuriosProperty implements RestorableDeathInfoProperty, ItemListProp
     }
 
     @Override
-    public void restore(ServerPlayer player) {
+    public int restore(ServerPlayer player) {
         CuriosApi.getCuriosInventory(player).ifPresent(handler -> {
             // Curios only refills slots the player still has; stacks of slot types that are gone (or slots beyond
             // the current count) would vanish, so they go to the inventory instead
@@ -99,6 +99,7 @@ public class CuriosProperty implements RestorableDeathInfoProperty, ItemListProp
             handler.loadInventory(inventory.copy());
             orphans.forEach(stack -> player.getInventory().placeItemBackInInventory(stack));
         });
+        return 0;
     }
 
     public static void apply(DeathInfo info, Player player) {

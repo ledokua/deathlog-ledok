@@ -28,9 +28,11 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.ledok.deathshelperld.death_info.properties.CoordinatesProperty;
 import net.ledok.deathshelperld.death_info.properties.GameTimeProperty;
+import net.ledok.deathshelperld.death_info.properties.ExtraItemsProperty;
 import net.ledok.deathshelperld.death_info.properties.StringProperty;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.network.chat.Component;
@@ -38,6 +40,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.DataOutputStream;
@@ -349,8 +352,10 @@ public final class DeathsHelperLdServer {
             if (grave.refusal() != null) throw new SimpleCommandExceptionType(grave.refusal()).create();
             if (grave.note() != null) source.sendSuccess(grave::note, true);
 
-            int snapshot = restore(info, index, targetPlayer, source.getTextName());
-            info.incompleteMarker().ifPresent(missing -> source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.incomplete", missing).withStyle(ChatFormatting.GOLD), false));
+            var restored = restore(info, index, targetPlayer, source.getTextName(), grave.handover());
+            int snapshot = restored.snapshot();
+            if (restored.dropped() > 0) source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.dropped", restored.dropped()).withStyle(ChatFormatting.GOLD), false);
+            if (grave.handover().isEmpty()) info.incompleteMarker().ifPresent(missing -> source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.incomplete", missing).withStyle(ChatFormatting.GOLD), false));
             source.sendSuccess(() -> DeathsHelperText.translatable(force ? "deathshelper_ld.command.restored_forced" : "deathshelper_ld.command.restored", index, targetProfile.getName()), true);
             if (snapshot >= 0) source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.snapshot_taken", snapshot), false);
         });
@@ -377,15 +382,26 @@ public final class DeathsHelperLdServer {
         });
     }
 
-    /** What {@link #settleGrave} decided: a refusal (restore must not happen), or an optional note for the staff member. */
-    private record GraveOutcome(@Nullable Component refusal, @Nullable Component note) {
-        static final GraveOutcome PROCEED = new GraveOutcome(null, null);
+    /**
+     * What {@link #settleGrave} decided: a refusal (restore must not happen), or an optional note for the staff member and
+     * the stacks to give the player on top of the entry, because the emptied grave held them and the entry doesn't.
+     */
+    private record GraveOutcome(@Nullable Component refusal, @Nullable Component note, List<ItemStack> handover) {
+        static final GraveOutcome PROCEED = note(null);
+
+        static GraveOutcome refuse(Component why) {
+            return new GraveOutcome(why, null, List.of());
+        }
+
+        static GraveOutcome note(@Nullable Component note) {
+            return new GraveOutcome(null, note, List.of());
+        }
     }
 
     /**
      * Deals with the Graves_LD grave made for this death (audit H1), before a restore: an unclaimed grave is emptied so
      * the restore is the only copy, a claimed one refuses the restore unless forced (the player already has the items),
-     * a destroyed or missing one lets it through, which is what restores are for. Without Graves_LD nothing changes.
+     * (what the grave holds beyond the entry goes to the player as well), a destroyed or missing one lets it through, which is what restores are for. Without Graves_LD nothing changes.
      */
     private static GraveOutcome settleGrave(DeathInfo info, ServerPlayer target, boolean force, String staffName) {
         var position = info.getProperty(DeathInfo.COORDINATES_KEY).orElse(null) instanceof CoordinatesProperty coordinates ? coordinates.coordinates() : null;
@@ -397,12 +413,28 @@ public final class DeathsHelperLdServer {
         return switch (match.state()) {
             case UNAVAILABLE, NONE, DESTROYED -> GraveOutcome.PROCEED;
             case CLAIMED -> force
-                    ? new GraveOutcome(null, DeathsHelperText.translatable("deathshelper_ld.command.grave_claimed_forced"))
-                    : new GraveOutcome(DeathsHelperText.translatable("deathshelper_ld.command.grave_claimed"), null);
-            case UNCLAIMED -> match.graveId() != null && GraveLink.consumeForRestore(target.server, match.graveId(), staffName)
-                    ? new GraveOutcome(null, DeathsHelperText.translatable("deathshelper_ld.command.grave_emptied", target.getName().getString(), describe(match.gravePos() != null ? match.gravePos() : position)))
-                    : new GraveOutcome(DeathsHelperText.translatable("deathshelper_ld.command.grave_busy"), null);
+                    ? GraveOutcome.note(DeathsHelperText.translatable("deathshelper_ld.command.grave_claimed_forced"))
+                    : GraveOutcome.refuse(DeathsHelperText.translatable("deathshelper_ld.command.grave_claimed"));
+            case UNCLAIMED -> emptyGrave(match, position, info, target, staffName);
         };
+    }
+
+    private static GraveOutcome emptyGrave(GraveLink.Match match, BlockPos position, DeathInfo info, ServerPlayer target, String staffName) {
+        var contents = match.graveId() == null ? null : GraveLink.contents(match.graveId());
+        // not even with force: emptying it could delete items nobody has seen; the player can still open it
+        if (contents == null) return GraveOutcome.refuse(DeathsHelperText.translatable("deathshelper_ld.command.grave_unreadable"));
+
+        var registries = target.server.registryAccess();
+        var handover = GraveContents.missing(contents, GraveContents.returnedBy(info.copy(registries, registries)), registries);
+        if (!GraveLink.consumeForRestore(target.server, match.graveId(), staffName)) {
+            return GraveOutcome.refuse(DeathsHelperText.translatable("deathshelper_ld.command.grave_busy"));
+        }
+
+        var where = describe(match.gravePos() != null ? match.gravePos() : position);
+        var name = target.getName().getString();
+        if (handover.isEmpty()) return GraveOutcome.note(DeathsHelperText.translatable("deathshelper_ld.command.grave_emptied", name, where));
+        DeathsHelperLd.LOGGER.info("The grave of {} at {} held items that are not in the log entry, giving them to the player: {}", name, where, handover);
+        return new GraveOutcome(null, DeathsHelperText.translatable("deathshelper_ld.command.grave_emptied_more", name, where, handover.size()), handover);
     }
 
     private static String describe(BlockPos pos) {
@@ -414,9 +446,9 @@ public final class DeathsHelperLdServer {
      * marks it as restored by {@code by}. First the target's current inventory, XP and accessories are logged as a
      * snapshot entry (audit M1: a restore replaces them), so a mistaken restore can be undone by restoring the snapshot.
      *
-     * @return the snapshot's index, or -1 if none was taken
+     * @return the snapshot's index, or -1 if none was taken, and how many stacks were dropped for want of a place
      */
-    private static int restore(DeathInfo info, int index, ServerPlayer target, String by) {
+    private static Restored restore(DeathInfo info, int index, ServerPlayer target, String by, List<ItemStack> handover) {
         int snapshot = -1;
         if (storage != null) {
             try {
@@ -429,10 +461,18 @@ public final class DeathsHelperLdServer {
         }
 
         var registries = target.server.registryAccess();
-        info.copy(registries, registries).restore(target);
+        int dropped = 0;
+        try {
+            dropped = info.copy(registries, registries).restore(target);
+        } finally {
+            // the grave they were in is already empty: they must reach the player even if a property fails to restore
+            dropped += ExtraItemsProperty.give(target, handover);
+        }
         if (storage != null) storage.markRestored(info, target.getUUID(), by);
-        return snapshot;
+        return new Restored(snapshot, dropped);
     }
+
+    private record Restored(int snapshot, int dropped) {}
 
     private static GameProfile getProfile(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         var profiles = GameProfileArgument.getGameProfiles(context, "player");
@@ -467,6 +507,28 @@ public final class DeathsHelperLdServer {
             return Long.MAX_VALUE;
         }
         return counter.count;
+    }
+
+    /**
+     * Makes a complete entry small enough to send: extra stacks (places beyond Minecraft's own, there can be a thousand)
+     * are left out from the end and counted, so the screen can say so. Only the copy being sent changes; a restore uses
+     * the log. False if the entry is too large even without them.
+     */
+    static boolean fitIntoPacket(CompoundTag entry, long maxBytes) {
+        long size = encodedSize(entry);
+        if (size <= maxBytes) return true;
+
+        var property = entry.getCompound("properties").getCompound(ExtraItemsProperty.KEY);
+        var extra = property.getList(ExtraItemsProperty.ITEMS_TAG, Tag.TAG_COMPOUND);
+        int omitted = 0;
+        size += 3 + ExtraItemsProperty.OMITTED_TAG.length() + Integer.BYTES;
+        while (size > maxBytes && !extra.isEmpty()) {
+            // written on its own a compound has a type byte and an empty name (3 bytes) that a list entry has not
+            size -= encodedSize((CompoundTag) extra.remove(extra.size() - 1)) - 3;
+            omitted++;
+        }
+        if (omitted > 0) property.putInt(ExtraItemsProperty.OMITTED_TAG, omitted);
+        return size <= maxBytes;
     }
 
     private static final class CountingOutputStream extends OutputStream {
@@ -524,7 +586,7 @@ public final class DeathsHelperLdServer {
     public static void handleInfoRequest(ServerPlayer player, DeathLogPackets.InfoRequest request) {
         requested(player, PERMISSION_VIEW, request.profile(), request.index(), request.fingerprint(), "info", info -> {
             var encoded = info.encode(player.server.registryAccess());
-            if (encodedSize(encoded) > MAX_ENTRY_BYTES) {
+            if (!fitIntoPacket(encoded, MAX_ENTRY_BYTES)) {
                 player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.too_large"), ChatFormatting.RED));
                 return;
             }
@@ -558,8 +620,10 @@ public final class DeathsHelperLdServer {
             }
             if (grave.note() != null) announce(player, grave.note());
 
-            int snapshot = restore(info, request.index(), target, player.getName().getString());
-            info.incompleteMarker().ifPresent(missing -> player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.incomplete", missing), ChatFormatting.GOLD)));
+            var restored = restore(info, request.index(), target, player.getName().getString(), grave.handover());
+            int snapshot = restored.snapshot();
+            if (restored.dropped() > 0) player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.dropped", restored.dropped()), ChatFormatting.GOLD));
+            if (grave.handover().isEmpty()) info.incompleteMarker().ifPresent(missing -> player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.incomplete", missing), ChatFormatting.GOLD)));
             announce(player, DeathsHelperText.translatable("deathshelper_ld.command.restored", request.index(), target.getName().getString()));
             if (snapshot >= 0) player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.snapshot_taken", snapshot), ChatFormatting.GRAY));
         });

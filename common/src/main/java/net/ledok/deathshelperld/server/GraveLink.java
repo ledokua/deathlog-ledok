@@ -4,11 +4,16 @@ import net.ledok.deathshelperld.DeathsHelperLd;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Soft link to Graves_LD's {@code GraveRestoreApi} (Fabric mod id {@code yigd}, 1.0.3+): the grave made for a logged
@@ -19,6 +24,8 @@ import java.util.UUID;
 public final class GraveLink {
 
     static final String API_CLASS = "com.b1n_ry.yigd.api.GraveRestoreApi";
+    /** Not part of the API: only read, to see what a grave holds ({@link #contents}). */
+    static final String GRAVES_CLASS = "com.b1n_ry.yigd.data.DeathInfoManager";
 
     public enum State {
         /** Graves_LD (or its API) is not installed: nothing is known about a grave. */
@@ -39,6 +46,7 @@ public final class GraveLink {
     }
 
     private static String apiClass = API_CLASS;
+    private static String gravesClass = GRAVES_CLASS;
     private static boolean resolved;
     private static @Nullable Method find;
     private static @Nullable Method consume;
@@ -50,7 +58,12 @@ public final class GraveLink {
 
     /** Tests point the link at a stand-in API. */
     static synchronized void useApi(String className) {
+        useApi(className, GRAVES_CLASS);
+    }
+
+    static synchronized void useApi(String className, String gravesClassName) {
         apiClass = className;
+        gravesClass = gravesClassName;
         resolved = false;
         find = null;
     }
@@ -93,6 +106,33 @@ public final class GraveLink {
             DeathsHelperLd.LOGGER.error("Graves_LD grave lookup failed", e);
             return Match.UNAVAILABLE;
         }
+    }
+
+    /**
+     * Copies of all stacks a grave would give its owner: the player inventory and other mods' slots, without those that
+     * were kept, dropped or destroyed at the death. Null if they can't be read; the grave must then not be emptied.
+     */
+    public static @Nullable List<ItemStack> contents(UUID graveId) {
+        try {
+            var manager = Class.forName(gravesClass);
+            var grave = (Optional<?>) manager.getMethod("getGrave", UUID.class).invoke(manager.getField("INSTANCE").get(null), graveId);
+            if (grave.isEmpty()) return null;
+            Object inventory = call(grave.get(), "getInventoryComponent");
+            Predicate<Object> inGrave = rule -> ((Enum<?>) rule).name().equals("PUT_IN_GRAVE");
+            Object kept = inventory.getClass().getMethod("filteredInv", Predicate.class).invoke(inventory, inGrave);
+
+            var stacks = new ArrayList<ItemStack>();
+            for (Object item : (List<?>) call(kept, "getItems")) stacks.add((ItemStack) item.getClass().getField("stack").get(item));
+            for (Object stack : (List<?>) kept.getClass().getMethod("getAllExtraItems", boolean.class).invoke(kept, true)) stacks.add((ItemStack) stack);
+            return stacks.stream().filter(stack -> !stack.isEmpty()).map(ItemStack::copy).toList();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            DeathsHelperLd.LOGGER.error("Could not read what Graves_LD grave {} holds", graveId, e);
+            return null;
+        }
+    }
+
+    private static Object call(Object on, String method) throws ReflectiveOperationException {
+        return on.getClass().getMethod(method).invoke(on);
     }
 
     /** Empties an unclaimed grave without dropping anything; false if it was not (still) unclaimed or the call failed. */

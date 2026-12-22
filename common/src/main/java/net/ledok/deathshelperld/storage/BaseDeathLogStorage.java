@@ -83,6 +83,9 @@ public abstract class BaseDeathLogStorage {
             if (info.getProperty(DeathInfo.INVENTORY_KEY).orElse(null) instanceof InventoryProperty inventory) {
                 unreadableItems += inventory.unreadableItemCount();
             }
+            if (info.getProperty(ExtraItemsProperty.KEY).orElse(null) instanceof ExtraItemsProperty extraItems) {
+                unreadableItems += extraItems.unreadableItemCount();
+            }
             list.add(info);
         }
 
@@ -210,6 +213,8 @@ public abstract class BaseDeathLogStorage {
         final DeathInfo deathInfo = new DeathInfo();
 
         deathInfo.setProperty(DeathInfo.INVENTORY_KEY, new InventoryProperty(player.getInventory()));
+        var extraItems = new ExtraItemsProperty(player.getInventory());
+        if (!extraItems.isEmpty()) deathInfo.setProperty(ExtraItemsProperty.KEY, extraItems);
 
         deathInfo.setProperty(DeathInfo.COORDINATES_KEY, new CoordinatesProperty(player.blockPosition()));
         deathInfo.setProperty(DeathInfo.DIMENSION_KEY, new StringProperty("deathshelper_ld.property.dimension", player.level().dimension().location().toString()));

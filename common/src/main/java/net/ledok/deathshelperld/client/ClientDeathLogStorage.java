@@ -116,7 +116,8 @@ public class ClientDeathLogStorage extends BaseDeathLogStorage implements DeathL
                 return;
             }
 
-            DeathInfo.decode(encoded, server.registryAccess()).restore(player);
+            int dropped = DeathInfo.decode(encoded, server.registryAccess()).restore(player);
+            if (dropped > 0) player.sendSystemMessage(Component.translatable("deathshelper_ld.command.dropped", dropped).withStyle(ChatFormatting.GOLD));
             player.sendSystemMessage(Component.translatable("deathshelper_ld.restored_own").withStyle(ChatFormatting.GRAY));
         });
     }

@@ -52,12 +52,13 @@ public class ScoreProperty implements RestorableDeathInfoProperty {
     }
 
     @Override
-    public void restore(ServerPlayer player) {
+    public int restore(ServerPlayer player) {
         // setExperienceLevels resyncs the bar; total experience is what vanilla's score is computed from
         player.experienceProgress = progress;
         player.totalExperience = xp;
         player.setScore(score);
         player.setExperienceLevels(levels);
+        return 0;
     }
 
     public static class Type extends DeathInfoPropertyType.Codec<ScoreProperty> {

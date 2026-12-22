@@ -5,6 +5,7 @@ import net.ledok.deathshelperld.client.DeathsHelperConfig;
 import net.ledok.deathshelperld.client.RemoteDeathLogStorage;
 import net.ledok.deathshelperld.death_info.DeathInfo;
 import net.ledok.deathshelperld.death_info.ItemListProperty;
+import net.ledok.deathshelperld.death_info.properties.ExtraItemsProperty;
 import net.ledok.deathshelperld.death_info.properties.CoordinatesProperty;
 import net.ledok.deathshelperld.death_info.properties.StringProperty;
 import net.ledok.deathshelperld.storage.DeathLogStorage;
@@ -89,6 +90,9 @@ public class DeathLogScreen extends CanvasScreen {
     private int selectedIndex = -1;
     private int knownSize = -1;
     private float detailWidth = -1, detailHeight = -1;
+    /** Stacks drawn per item list (every slot is a node drawn each frame, and a backpack can hold a thousand). */
+    private static final int MAX_LISTED_ITEMS = 270;
+
     /** Fingerprints of partial entries whose complete version has been asked for. */
     private final Set<Integer> requested = new HashSet<>();
 
@@ -591,9 +595,13 @@ public class DeathLogScreen extends CanvasScreen {
         if (!items.isEmpty() || !armor.isEmpty()) content.item(inventory(items, armor)).margins(Insets.of(2, 0, 0, 0));
 
         for (var property : info.properties().values()) {
-            if (!(property instanceof ItemListProperty itemList) || itemList.displayedItems().isEmpty()) continue;
+            if (!(property instanceof ItemListProperty itemList)) continue;
+            var listed = itemList.displayedItems();
+            int hidden = Math.max(0, listed.size() - MAX_LISTED_ITEMS) + (property instanceof ExtraItemsProperty extra ? extra.omitted() : 0);
+            if (listed.isEmpty() && hidden == 0) continue;
             content.item(TextNode.of(property.getName()).shadow(true).maxWidth((int) width)).margins(Insets.of(4, 0, 0, 0));
-            content.item(slotPanel(itemList.displayedItems(), width));
+            if (!listed.isEmpty()) content.item(slotPanel(listed.subList(0, Math.min(MAX_LISTED_ITEMS, listed.size())), width));
+            if (hidden > 0) content.item(TextNode.of(Component.translatable("deathshelper_ld.info.items_hidden", hidden)).color(t.inkMid()).maxWidth((int) width));
         }
 
         return content;

@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/** Minecraft's 41 places: main (36), armor, offhand. Places other mods add are in {@link ExtraItemsProperty}. */
 public class InventoryProperty implements RestorableDeathInfoProperty {
 
     /**
@@ -29,7 +30,8 @@ public class InventoryProperty implements RestorableDeathInfoProperty {
 
     /** Main inventory (36) followed by the offhand. */
     private static final int ITEM_SLOTS = 37;
-    private static final int ARMOR_SLOTS = 4;
+    static final int MAIN_SLOTS = 36;
+    static final int ARMOR_SLOTS = 4;
 
     private final NonNullList<ItemStack> playerItems;
     private final NonNullList<ItemStack> playerArmor;
@@ -84,8 +86,13 @@ public class InventoryProperty implements RestorableDeathInfoProperty {
     }
 
     @Override
-    public void restore(ServerPlayer player) {
-        final var inventory = player.getInventory();
+    public int restore(ServerPlayer player) {
+        restoreInto(player.getInventory());
+        return 0;
+    }
+
+    /** Replaces everything the inventory holds, places other mods add included. */
+    void restoreInto(Inventory inventory) {
         inventory.clearContent();
 
         copy(playerArmor, inventory.armor, Math.min(ARMOR_SLOTS, inventory.armor.size()));
@@ -115,7 +122,7 @@ public class InventoryProperty implements RestorableDeathInfoProperty {
         return padded;
     }
 
-    private static ListTag encodeStacks(NonNullList<ItemStack> stacks, Map<Integer, CompoundTag> unreadable, HolderLookup.Provider registries) {
+    static ListTag encodeStacks(NonNullList<ItemStack> stacks, Map<Integer, CompoundTag> unreadable, HolderLookup.Provider registries) {
         var list = new ListTag();
         for (int i = 0; i < stacks.size(); i++) {
             var raw = unreadable.get(i);
@@ -135,7 +142,7 @@ public class InventoryProperty implements RestorableDeathInfoProperty {
         return list;
     }
 
-    private static NonNullList<ItemStack> decodeStacks(ListTag list, Map<Integer, CompoundTag> unreadable, HolderLookup.Provider registries) {
+    static NonNullList<ItemStack> decodeStacks(ListTag list, Map<Integer, CompoundTag> unreadable, HolderLookup.Provider registries) {
         var ops = registries.createSerializationContext(NbtOps.INSTANCE);
         var stacks = NonNullList.<ItemStack>create();
         for (int i = 0; i < list.size(); i++) {
