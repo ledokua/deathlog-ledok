@@ -6,6 +6,8 @@ import net.ledok.deathshelperld.death_info.DeathInfo;
 import net.ledok.deathshelperld.death_info.DeathInfoPropertyType;
 import net.ledok.deathshelperld.death_info.ItemListProperty;
 import net.ledok.deathshelperld.death_info.RestorableDeathInfoProperty;
+import net.ledok.deathshelperld.death_info.StackPool;
+import net.ledok.deathshelperld.death_info.properties.ExtraItemsProperty;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -100,6 +102,31 @@ public class CuriosProperty implements RestorableDeathInfoProperty, ItemListProp
             orphans.forEach(stack -> player.getInventory().placeItemBackInInventory(stack));
         });
         return 0;
+    }
+
+    /** Into their own slots where those exist and are empty, the rest into the inventory. */
+    @Override
+    public int add(ServerPlayer player, StackPool kept) {
+        var ops = player.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        var left = new ArrayList<ItemStack>();
+        var handler = CuriosApi.getCuriosInventory(player);
+        for (int i = 0; i < inventory.size(); i++) {
+            var slotType = inventory.getCompound(i);
+            var slots = handler.flatMap(curios -> curios.getStacksHandler(slotType.getString("Identifier")));
+            for (var part : List.of("Stacks", "Cosmetics")) {
+                var places = slots.map(stacks -> part.equals("Stacks") ? stacks.getStacks() : stacks.getCosmeticStacks()).orElse(null);
+                var list = slotType.getCompound(part).getList("Items", Tag.TAG_COMPOUND);
+                for (int j = 0; j < list.size(); j++) {
+                    var tag = list.getCompound(j);
+                    var stack = kept.without(ItemStack.CODEC.parse(ops, tag).result().orElse(ItemStack.EMPTY));
+                    if (stack.isEmpty()) continue;
+                    int slot = tag.getInt("Slot");
+                    if (places != null && slot < places.getSlots() && places.getStackInSlot(slot).isEmpty()) places.setStackInSlot(slot, stack);
+                    else left.add(stack);
+                }
+            }
+        }
+        return ExtraItemsProperty.give(player, left);
     }
 
     public static void apply(DeathInfo info, Player player) {

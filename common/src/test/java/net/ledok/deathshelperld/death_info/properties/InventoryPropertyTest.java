@@ -1,6 +1,7 @@
 package net.ledok.deathshelperld.death_info.properties;
 
 import net.ledok.deathshelperld.death_info.DeathInfo;
+import net.ledok.deathshelperld.death_info.StackPool;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
@@ -148,6 +149,86 @@ class InventoryPropertyTest {
         property.restoreInto(target);
         for (int i = 41; i < 50; i++) target.getItem(i).setCount(0);
         assertEquals(9, property.displayedItems().size(), "the record keeps its own stacks");
+    }
+
+    private static final int[] WEAPON_SLOTS = {41, 42};
+    private static final StackPool NOTHING = new StackPool(List.of());
+
+    private static ExtraItemsProperty savedAndRead(ExtraItemsProperty property) {
+        return ExtraItemsProperty.Type.INSTANCE.decode(ExtraItemsProperty.Type.INSTANCE.encode(property, registries), registries);
+    }
+
+    @Test
+    void weaponsGoBackToTheirSlots() {
+        var inventory = new GrowingInventory();
+        inventory.setItem(42, new ItemStack(Items.BOW)); // only slot B: its place in the list is not its slot
+        inventory.setItem(43, new ItemStack(Items.STONE, 5));
+        var property = savedAndRead(new ExtraItemsProperty(inventory, WEAPON_SLOTS));
+
+        var target = new GrowingInventory();
+        target.setItem(42, ItemStack.EMPTY); // the slots exist, empty
+        var left = property.addWeapons(target, WEAPON_SLOTS, NOTHING);
+        assertTrue(target.getItem(41).isEmpty());
+        assertTrue(target.getItem(42).is(Items.BOW));
+        assertEquals(1, left.size());
+        assertTrue(left.get(0).is(Items.STONE));
+
+        target.setItem(42, new ItemStack(Items.TRIDENT));
+        assertEquals(2, property.addWeapons(target, WEAPON_SLOTS, NOTHING).size(), "a used slot is left alone");
+        assertTrue(target.getItem(42).is(Items.TRIDENT));
+        assertEquals(2, property.addWeapons(new GrowingInventory(), new int[0], NOTHING).size(), "no slots now");
+        assertTrue(property.addWeapons(target, WEAPON_SLOTS, new StackPool(List.of(new ItemStack(Items.BOW), new ItemStack(Items.STONE, 5)))).isEmpty(), "kept");
+    }
+
+    @Test
+    void entriesWithoutWeaponsAreStoredAsIn106() {
+        var tag = ExtraItemsProperty.Type.INSTANCE.encode(new ExtraItemsProperty(fill(new GrowingInventory(), 45), new int[0]), registries);
+        assertEquals(Set.of(ExtraItemsProperty.ITEMS_TAG), tag.getAllKeys());
+    }
+
+    @Test
+    void theCursorItemIsReadBack() {
+        var info = new DeathInfo();
+        info.setProperty(ExtraItemsProperty.CURSOR_KEY, ExtraItemsProperty.cursor(new ItemStack(Items.STONE, 9)));
+        var read = (ExtraItemsProperty) DeathInfo.decode(info.encode(registries), registries).getProperty(ExtraItemsProperty.CURSOR_KEY).orElseThrow();
+        assertEquals(9, read.displayedItems().get(0).getCount());
+        assertEquals(info.encode(registries), DeathInfo.decode(info.encode(registries), registries).encode(registries));
+    }
+
+    @Test
+    void addingKeepsWhatThePlayerHasAndLeavesOutWhatTheyKept() {
+        var inventory = new Inventory(null);
+        inventory.setItem(0, new ItemStack(Items.STONE, 10));
+        inventory.setItem(1, new ItemStack(Items.BOW));
+        inventory.setItem(2, new ItemStack(Items.DIRT, 20));
+        inventory.armor.set(3, new ItemStack(Items.IRON_HELMET));
+        inventory.offhand.set(0, new ItemStack(Items.SHIELD));
+
+        var target = new Inventory(null);
+        target.setItem(0, new ItemStack(Items.APPLE));
+        target.armor.set(3, new ItemStack(Items.GOLDEN_HELMET));
+        var kept = new StackPool(List.of(new ItemStack(Items.BOW), new ItemStack(Items.DIRT, 5)));
+        var left = new InventoryProperty(inventory).addInto(target, kept);
+
+        assertTrue(target.getItem(0).is(Items.APPLE) && target.armor.get(3).is(Items.GOLDEN_HELMET), "untouched");
+        assertTrue(target.getItem(1).isEmpty(), "the bow was kept");
+        assertEquals(15, target.getItem(2).getCount());
+        assertTrue(target.offhand.get(0).is(Items.SHIELD));
+        assertEquals(2, left.size(), "stone and iron helmet: " + left);
+    }
+
+    @Test
+    void levelsAreWorthTheirXp() {
+        assertEquals(0, ScoreProperty.points(0, 0));
+        assertEquals(7, ScoreProperty.points(1, 0));
+        assertEquals(315, ScoreProperty.points(15, 0));
+        assertEquals(352, ScoreProperty.points(16, 0));
+        assertEquals(394, ScoreProperty.points(17, 0));
+        assertEquals(1395, ScoreProperty.points(30, 0));
+        assertEquals(1507, ScoreProperty.points(31, 0));
+        assertEquals(1628, ScoreProperty.points(32, 0));
+        assertEquals(1395 + 56, ScoreProperty.points(30, 0.5f));
+        assertEquals(Integer.MAX_VALUE, ScoreProperty.points(Integer.MAX_VALUE, 0));
     }
 
     /** The mod that held the extra stacks is gone. */

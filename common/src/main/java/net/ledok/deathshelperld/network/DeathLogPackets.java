@@ -59,6 +59,22 @@ public final class DeathLogPackets {
         }
     }
 
+    /** 1.0.7: like {@link RestoreRequest}, on top of what the player carries. A payload of its own, so older clients and servers still fit. */
+    public record AddRequest(UUID profile, int index, int fingerprint) implements CustomPacketPayload {
+        public static final Type<AddRequest> TYPE = payloadType("add_request");
+        public static final StreamCodec<ByteBuf, AddRequest> STREAM_CODEC = StreamCodec.composite(
+                UUIDUtil.STREAM_CODEC, AddRequest::profile,
+                ByteBufCodecs.VAR_INT, AddRequest::index,
+                ByteBufCodecs.INT, AddRequest::fingerprint,
+                AddRequest::new
+        );
+
+        @Override
+        public Type<AddRequest> type() {
+            return TYPE;
+        }
+    }
+
     public record DeletionRequest(UUID profile, int index, int fingerprint) implements CustomPacketPayload {
         public static final Type<DeletionRequest> TYPE = payloadType("deletion_request");
         public static final StreamCodec<ByteBuf, DeletionRequest> STREAM_CODEC = StreamCodec.composite(

@@ -50,8 +50,9 @@ them (the dialog warns staff); XP restore is still not optional.
 ### M1. Restore silently destroys the target's current inventory, XP and trinkets
 **Status: fixed in 1.0.4.** Before every server restore (command and GUI), the target's current inventory, armor,
 offhand, XP and Trinkets/Curios are logged as a snapshot entry ("Inventory before restoring death #i (by X)"). Staff
-are told its index, and restoring it undoes the restore. `latest` skips snapshots. Open (needs LeDok): a merge mode that
-hands the items over instead of replacing; the singleplayer restore takes no snapshot.
+are told its index, and restoring it undoes the restore. `latest` skips snapshots. 1.0.7 adds the
+merge mode (`add`): items and XP on top of what the player has, without what Graves_LD let them keep. Open: the
+singleplayer restore takes no snapshot.
 
 - `InventoryProperty.java:79-89` (`inventory.clearContent()`), `ScoreProperty.java:55-61` (sets XP absolutely),
   `TrinketComponentProperty.java:79-84` (`readFromNbt` overwrites the slots)
@@ -64,14 +65,13 @@ hands the items over instead of replacing; the singleplayer restore takes no sna
   message). Better still, offer a merge mode that hands the items over and drops the overflow at the player.
 
 ### M2. Unbounded data growth, plus O(n) work per death and per first view
-**Status: partly fixed in 1.0.4; the rest needs LeDok.**
+**Status: partly fixed in 1.0.4, the rest in 1.0.7.**
 - Fixed: logs are read and decoded on the IO thread, never on the server thread. Commands and GUI requests continue
   when the log is loaded. The load runs after any queued writes, so the global 10 s `flush()` is gone, which also
   closes L1. Deaths recorded during a load are merged in.
 - Fixed: at most 32 decoded logs stay in memory (least recently used dropped, re-read on demand).
-- Needs LeDok: a retention limit (cap per player and/or maximum age), because it deletes evidence, and compressed
-  files, because older versions could no longer read them after a downgrade. Until then files still grow, and each
-  append still rewrites the player's file (on the IO thread).
+- 1.0.7 (LeDok's choice, 2026-12-24): records older than `delete_deaths_after_days` (default 2) are deleted for good,
+  so files stay small. They stay uncompressed, so older versions can still read them. Client logs are not cleaned up.
 
 - `server/ServerDeathLogStorage.java:49-59, 93-103`; `storage/BaseDeathLogStorage.java:117-148, 174-180`
 - **Problem:**
@@ -97,10 +97,10 @@ hands the items over instead of replacing; the singleplayer restore takes no sna
   - Evict cached lists (LRU, or on log-out of the viewer).
 
 ### M3. GUI restore/delete leave no staff-visible audit trail, and deletes are permanent
-**Status: fixed in 1.0.4, except the Eden_LD hook.** GUI restores, deletes and grave notes are now broadcast to ops
+**Status: fixed in 1.0.4; the Eden_LD hook in 1.0.7.** GUI restores, deletes and grave notes are now broadcast to ops
 (and the server log) like the commands. Deleted entries (command and GUI) are appended to
-`<world>/deathshelper_ld/deleted/<uuid>.dat`, marked with who deleted them and when, instead of being lost. Needs
-LeDok: a hook into Eden_LD's staff audit (`eden_ld_staff_audit/`) needs a contract with Eden_LD.
+`<world>/deathshelper_ld/deleted/<uuid>.dat`, marked with who deleted them and when, instead of being lost. Since
+1.0.7 restores and deletions also go into Eden_LD's staff log (`EdenModerationApi.audit`), which outlives the records.
 
 - `DeathsHelperLdServer.java:336-338, 341-349` vs `:224, :235`
 - **Problem:**
@@ -153,14 +153,14 @@ bare index (by choice, for compatibility; `latest` is unaffected).
 - **Fix:** put the fingerprint (or a stable entry id or timestamp) in the command and check it, as the payloads do.
 
 ### L4. Some items are missing from the log, so a restore is incomplete
-**Status: partly fixed in 1.0.5.**
+**Status: partly fixed in 1.0.5, more in 1.0.7.**
 - Fixed: stacks that cannot be saved are found when the death is captured. The entry gets an "incomplete" line
   naming them, which shows in the GUI, in `/deaths list`, in the restore dialog and in the restore command's reply.
   In the file, the slot keeps the item id and count under a placeholder key instead of becoming an empty slot. The
   placeholder loads as unreadable, so it is kept and never restored as a stripped item.
 - Fixed: the README documents the covered slot sets.
-- Needs LeDok: capturing more inventories (Accessories, other mods' player slots, the cursor stack) is a scope
-  decision. It depends on which of those mods the packs use, and each needs its own soft integration.
+- 1.0.7: the cursor stack is recorded, and weapons return to Inventory_LD's weapon slots. The packs' accessories
+  (Trinkets) were already covered. The Accessories mod is not: no pack has it.
 - `InventoryProperty.java:42-52, 120-125`
 - **Problem:**
   - A stack that fails `saveOptional` becomes an empty slot, with only an ERROR in the log. Examples: count > 99 from
@@ -189,7 +189,7 @@ bare index (by choice, for compatibility; `latest` is unaffected).
 
 ### L6. The live release is not reproducible from git
 **Status: fixed** by commit `09e28ad` (the live 1.0.1 state, with the wrapper). The wrapper jar's sha256 matches the
-official Gradle 9.7.0 checksum. Not done: a `v1.0.1` git tag, which waits for LeDok's OK.
+official Gradle 9.7.0 checksum. Tagged `v1.0.1` on 2026-12-24.
 - Working tree vs HEAD.
 - **Problem:**
   - The 1.0.1 change (`append`, the lazy-load `flush()`) and the version bump are uncommitted.

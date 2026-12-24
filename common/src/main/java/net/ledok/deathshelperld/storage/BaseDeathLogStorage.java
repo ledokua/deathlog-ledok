@@ -3,6 +3,7 @@ package net.ledok.deathshelperld.storage;
 import static net.ledok.deathshelperld.DeathsHelperLd.LOGGER;
 
 import net.ledok.deathshelperld.death_info.DeathInfo;
+import net.ledok.deathshelperld.death_info.DeathInfoProperty;
 import net.ledok.deathshelperld.death_info.SpecialPropertyProvider;
 import net.ledok.deathshelperld.death_info.properties.*;
 import net.minecraft.core.RegistryAccess;
@@ -21,9 +22,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,6 +41,7 @@ public abstract class BaseDeathLogStorage {
 
     private static final int FORMAT_REVISION = 1;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final int TIME_LENGTH = "yyyy-MM-dd HH:mm:ss".length();
 
     // One writer thread: saves of the same file land in order, and never two at once.
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(runnable -> {
@@ -83,8 +87,8 @@ public abstract class BaseDeathLogStorage {
             if (info.getProperty(DeathInfo.INVENTORY_KEY).orElse(null) instanceof InventoryProperty inventory) {
                 unreadableItems += inventory.unreadableItemCount();
             }
-            if (info.getProperty(ExtraItemsProperty.KEY).orElse(null) instanceof ExtraItemsProperty extraItems) {
-                unreadableItems += extraItems.unreadableItemCount();
+            for (var key : List.of(ExtraItemsProperty.KEY, ExtraItemsProperty.CURSOR_KEY)) {
+                if (info.getProperty(key).orElse(null) instanceof ExtraItemsProperty extraItems) unreadableItems += extraItems.unreadableItemCount();
             }
             list.add(info);
         }
@@ -194,6 +198,74 @@ public abstract class BaseDeathLogStorage {
         });
     }
 
+    /**
+     * When an entry was recorded, or for one in the deleted log when it was deleted; null if it doesn't say (such
+     * entries never expire).
+     */
+    private static @Nullable LocalDateTime recordedAt(String time, String deleted) {
+        var text = deleted.isBlank() ? time : deleted;
+        try {
+            return LocalDateTime.parse(text.substring(0, Math.min(TIME_LENGTH, text.length())), TIME_FORMAT);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /** Whether the entry is from before {@code cutoff}. */
+    protected static boolean expired(DeathInfo info, LocalDateTime cutoff) {
+        var at = recordedAt(info.getProperty(DeathInfo.TIME_OF_DEATH_KEY).map(DeathInfoProperty::toSearchableString).orElse(""),
+                info.getProperty(DeathInfo.DELETED_KEY).map(DeathInfoProperty::toSearchableString).orElse(""));
+        return at != null && at.isBefore(cutoff);
+    }
+
+    private static boolean expired(CompoundTag entry, LocalDateTime cutoff) {
+        var properties = entry.getCompound("properties");
+        var at = recordedAt(properties.getCompound(DeathInfo.TIME_OF_DEATH_KEY).getString("data"), properties.getCompound(DeathInfo.DELETED_KEY).getString("data"));
+        return at != null && at.isBefore(cutoff);
+    }
+
+    /**
+     * Deletes a file's entries from before {@code cutoff} on the IO thread, after every write queued before (raw NBT:
+     * nothing is decoded), and the file itself once it has none left. A file that can't be read or has another
+     * revision stays as it is.
+     *
+     * @param done gets the number of deleted entries, on the IO thread
+     */
+    protected void deleteBefore(Path file, LocalDateTime cutoff, IntConsumer done) {
+        if (errored) return;
+        IO.execute(() -> {
+            if (!Files.exists(file)) return;
+            CompoundTag root;
+            try {
+                root = NbtIo.read(file);
+            } catch (IOException | RuntimeException e) {
+                LOGGER.error("Not deleting old deaths from {}: the file could not be read", file, e);
+                return;
+            }
+            if (root == null || root.getInt("FormatRevision") != FORMAT_REVISION) {
+                LOGGER.error("Not deleting old deaths from {}: incompatible format (expected revision {})", file, FORMAT_REVISION);
+                return;
+            }
+
+            var deaths = root.getList("Deaths", Tag.TAG_COMPOUND);
+            int before = deaths.size();
+            deaths.removeIf(entry -> expired((CompoundTag) entry, cutoff));
+            if (deaths.size() == before) return;
+            if (deaths.isEmpty()) {
+                try {
+                    Files.delete(file);
+                } catch (IOException e) {
+                    LOGGER.error("Could not delete {}, which has only old deaths", file, e);
+                    return;
+                }
+            } else if (!write(file, root)) {
+                onSaveFailed(file);
+                return;
+            }
+            done.accept(before - deaths.size());
+        });
+    }
+
     /** Waits (briefly) for queued saves; called when a world or server shuts down. */
     public static void flush() {
         try {
@@ -208,7 +280,18 @@ public abstract class BaseDeathLogStorage {
         return LocalDateTime.now().format(TIME_FORMAT);
     }
 
-    /** The properties every death gets, plus those of {@link SpecialPropertyProvider}s. */
+    /** A death: what the player carries, and the stack on their cursor, which Minecraft drops when they respawn. */
+    protected DeathInfo captureDeath(Component deathMessage, Player player, LocationProperty location) {
+        var info = capture(deathMessage, player, location);
+        var held = player.containerMenu.getCarried();
+        if (!held.isEmpty()) {
+            info.setProperty(ExtraItemsProperty.CURSOR_KEY, ExtraItemsProperty.cursor(held));
+            markUnsaveable(info);
+        }
+        return info;
+    }
+
+    /** The properties every entry gets, plus those of {@link SpecialPropertyProvider}s. */
     protected DeathInfo capture(Component deathMessage, Player player, LocationProperty location) {
         final DeathInfo deathInfo = new DeathInfo();
 

@@ -5,6 +5,7 @@ import net.ledok.deathshelperld.DeathsHelperText;
 import net.ledok.deathshelperld.death_info.DeathInfoPropertyType;
 import net.ledok.deathshelperld.death_info.ItemListProperty;
 import net.ledok.deathshelperld.death_info.RestorableDeathInfoProperty;
+import net.ledok.deathshelperld.death_info.StackPool;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
@@ -15,6 +16,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +32,15 @@ import java.util.Map;
 public class ExtraItemsProperty implements RestorableDeathInfoProperty, ItemListProperty {
 
     public static final String KEY = "extra_items";
+    /**
+     * The same kind of property under another key: the stack the player held on the cursor. It is in no inventory;
+     * Minecraft drops it when the player respawns. 1.0.6 knows the type, so it shows and restores it as well.
+     */
+    public static final String CURSOR_KEY = "cursor_item";
     public static final String ITEMS_TAG = "items";
+    /** Where in {@link #items} the weapons of Inventory_LD's weapon slots are, A then B; -1 for an empty slot. Absent without weapons. */
+    public static final String WEAPONS_TAG = "weapon_slots";
+    public static final String CURSOR_TAG = "cursor";
     /** Only on the wire: how many stacks were left out ({@link #omitted()}). */
     public static final String OMITTED_TAG = "omitted";
 
@@ -38,8 +48,12 @@ public class ExtraItemsProperty implements RestorableDeathInfoProperty, ItemList
     private final int omitted;
     // stacks of absent mods by index, kept verbatim like InventoryProperty does
     private final Map<Integer, CompoundTag> unreadable;
+    private final int[] weapons;
+    private final boolean cursor;
 
-    private ExtraItemsProperty(NonNullList<ItemStack> items, int omitted, Map<Integer, CompoundTag> unreadable) {
+    private ExtraItemsProperty(NonNullList<ItemStack> items, int omitted, Map<Integer, CompoundTag> unreadable, int[] weapons, boolean cursor) {
+        this.weapons = weapons;
+        this.cursor = cursor;
         this.items = items;
         this.omitted = omitted;
         this.unreadable = unreadable;
@@ -47,13 +61,32 @@ public class ExtraItemsProperty implements RestorableDeathInfoProperty, ItemList
 
     /** Copies every stack that is not in one of Minecraft's places: longer vanilla lists, then places behind them all. */
     public ExtraItemsProperty(Inventory inventory) {
-        this(NonNullList.create(), 0, Map.of());
+        this(inventory, WeaponSlots.of(inventory.player));
+    }
+
+    /** @param weaponSlots which places of the inventory are weapon slots */
+    ExtraItemsProperty(Inventory inventory, int[] weaponSlots) {
+        this(NonNullList.create(), 0, Map.of(), new int[weaponSlots.length], false);
+        Arrays.fill(weapons, -1);
         addBeyond(inventory.items, InventoryProperty.MAIN_SLOTS);
         addBeyond(inventory.armor, InventoryProperty.ARMOR_SLOTS);
         addBeyond(inventory.offhand, 1);
 
         int own = inventory.items.size() + inventory.armor.size() + inventory.offhand.size();
-        for (int i = own; i < inventory.getContainerSize(); i++) add(inventory.getItem(i));
+        for (int i = own; i < inventory.getContainerSize(); i++) {
+            var stack = inventory.getItem(i);
+            for (int slot = 0; slot < weaponSlots.length; slot++) {
+                if (weaponSlots[slot] == i && !stack.isEmpty()) weapons[slot] = items.size();
+            }
+            add(stack);
+        }
+    }
+
+    /** The stack on the cursor, as the entry's {@link #CURSOR_KEY}. */
+    public static ExtraItemsProperty cursor(ItemStack stack) {
+        var property = new ExtraItemsProperty(NonNullList.create(), 0, Map.of(), new int[0], true);
+        property.add(stack);
+        return property;
     }
 
     private void addBeyond(NonNullList<ItemStack> places, int from) {
@@ -71,6 +104,11 @@ public class ExtraItemsProperty implements RestorableDeathInfoProperty, ItemList
     @Override
     public DeathInfoPropertyType<?> getType() {
         return Type.INSTANCE;
+    }
+
+    @Override
+    public Component getName() {
+        return cursor ? DeathInfoPropertyType.decorateName(DeathsHelperText.translatable("deathshelper_ld.property.cursor_item")) : RestorableDeathInfoProperty.super.getName();
     }
 
     @Override
@@ -101,12 +139,38 @@ public class ExtraItemsProperty implements RestorableDeathInfoProperty, ItemList
     }
 
     /**
-     * Runs after {@link InventoryProperty#restore}, which clears the inventory. Stacks it has no place for (the mod that
+     * Runs after {@link InventoryProperty#restore}, which clears the inventory. Weapons go back to their slots if the
+     * player has them and they are empty, the rest behind the last place. Stacks the inventory has no place for (the mod that
      * held them is gone) drop at the player, who alone can pick them up; they don't despawn, however long that takes.
      */
     @Override
     public int restore(ServerPlayer player) {
-        return give(player, displayedItems());
+        return add(player, new StackPool(List.of()));
+    }
+
+    @Override
+    public int add(ServerPlayer player, StackPool kept) {
+        return give(player, addWeapons(player.getInventory(), WeaponSlots.of(player), kept));
+    }
+
+    /** Puts the weapons into their slots; returns the other stacks, without what was kept. */
+    List<ItemStack> addWeapons(Inventory inventory, int[] weaponSlots, StackPool kept) {
+        var left = new ArrayList<ItemStack>();
+        for (int i = 0; i < items.size(); i++) {
+            var stack = kept.without(items.get(i));
+            if (!stack.isEmpty() && !putIntoSlot(inventory, weaponSlots, i, stack)) left.add(stack);
+        }
+        return left;
+    }
+
+    private boolean putIntoSlot(Inventory inventory, int[] weaponSlots, int item, ItemStack stack) {
+        for (int slot = 0; slot < Math.min(weapons.length, weaponSlots.length); slot++) {
+            int place = weaponSlots[slot];
+            if (weapons[slot] != item || place >= inventory.getContainerSize() || !inventory.getItem(place).isEmpty()) continue;
+            inventory.setItem(place, stack);
+            return inventory.getItem(place) == stack;
+        }
+        return false;
     }
 
     /** Hands copies of the stacks to the player, on top of what they have; returns how many had to be dropped (see {@link #restore}). */
@@ -175,6 +239,8 @@ public class ExtraItemsProperty implements RestorableDeathInfoProperty, ItemList
             var tag = new CompoundTag();
             tag.put(ITEMS_TAG, InventoryProperty.encodeStacks(property.items, property.unreadable, registries));
             if (property.omitted > 0) tag.putInt(OMITTED_TAG, property.omitted);
+            if (Arrays.stream(property.weapons).anyMatch(item -> item >= 0)) tag.putIntArray(WEAPONS_TAG, property.weapons);
+            if (property.cursor) tag.putBoolean(CURSOR_TAG, true);
             return tag;
         }
 
@@ -182,7 +248,7 @@ public class ExtraItemsProperty implements RestorableDeathInfoProperty, ItemList
         public ExtraItemsProperty decode(CompoundTag tag, HolderLookup.Provider registries) {
             var unreadable = new HashMap<Integer, CompoundTag>();
             var items = InventoryProperty.decodeStacks(tag.getList(ITEMS_TAG, Tag.TAG_COMPOUND), unreadable, registries);
-            return new ExtraItemsProperty(items, tag.getInt(OMITTED_TAG), unreadable);
+            return new ExtraItemsProperty(items, tag.getInt(OMITTED_TAG), unreadable, tag.getIntArray(WEAPONS_TAG), tag.getBoolean(CURSOR_TAG));
         }
     }
 }

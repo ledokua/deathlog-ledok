@@ -70,9 +70,17 @@ public class RemoteDeathLogStorage implements DeathLogStorage {
     }
 
     @Override
-    public void restore(int index) {
+    public void restore(int index, boolean add) {
         if (index < 0 || index >= deathInfoList.size()) return;
-        Network.INSTANCE.sendToServer(new DeathLogPackets.RestoreRequest(profileId, firstIndex + index, deathInfoList.get(index).fingerprint()));
+        int fingerprint = deathInfoList.get(index).fingerprint();
+        Network.INSTANCE.sendToServer(add
+                ? new DeathLogPackets.AddRequest(profileId, firstIndex + index, fingerprint)
+                : new DeathLogPackets.RestoreRequest(profileId, firstIndex + index, fingerprint));
+    }
+
+    @Override
+    public boolean canAdd() {
+        return Network.INSTANCE.canSendToServer(DeathLogPackets.AddRequest.TYPE);
     }
 
     public void fetchCompleteInfo(DeathInfo info) {

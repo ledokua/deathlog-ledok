@@ -15,6 +15,9 @@ public interface Network {
     /** Whether the player's client declared the payload — false for vanilla clients and clients without the mod. */
     boolean canSendToPlayer(ServerPlayer player, CustomPacketPayload.Type<?> type);
 
+    /** Client only: whether the server declared the payload (an older version doesn't know newer ones). */
+    boolean canSendToServer(CustomPacketPayload.Type<?> type);
+
     /** Client only. */
     void sendToServer(CustomPacketPayload payload);
 }

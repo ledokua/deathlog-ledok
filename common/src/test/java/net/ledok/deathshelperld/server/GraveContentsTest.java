@@ -81,7 +81,7 @@ class GraveContentsTest {
                 new FakeGraves.Item(named("soulbound"), FakeGraves.Rule.KEEP), new FakeGraves.Item(ItemStack.EMPTY, FakeGraves.Rule.PUT_IN_GRAVE));
         FakeGraves.INSTANCE.otherSlots = List.of(named("ring"));
 
-        var contents = GraveLink.contents(UUID.randomUUID());
+        var contents = GraveLink.contents(null, UUID.randomUUID());
         assertNotNull(contents);
         assertEquals(2, contents.size());
         inGrave.setCount(0); // what emptying the grave may do to it
@@ -89,11 +89,53 @@ class GraveContentsTest {
         assertTrue(ItemStack.matches(named("ring"), contents.get(1)));
     }
 
+    /** Up to Graves_LD 1.0.6 its record of them changes while the player uses them. */
+    @Test
+    void keptItemsAreUnknownWithoutTheApiMethod() {
+        GraveLink.useApi(FakeGraveApi.class.getName(), FakeGraves.class.getName());
+        FakeGraves.INSTANCE.items = List.of(new FakeGraves.Item(named("soulbound"), FakeGraves.Rule.KEEP));
+        FakeGraves.INSTANCE.otherSlots = List.of();
+        assertNull(GraveLink.kept(null, UUID.randomUUID()));
+    }
+
+    @Test
+    void theApiMethodsArePreferred() {
+        GraveLink.useApi(NewerGraveApi.class.getName(), "not.read");
+        NewerGraveApi.inGrave = List.of(stack(Items.STONE, 3));
+        assertEquals(3, GraveLink.contents(null, UUID.randomUUID()).get(0).getCount());
+        assertTrue(ItemStack.matches(named("soulbound"), GraveLink.kept(null, UUID.randomUUID()).get(0)));
+    }
+
+    /** The API says null for a grave without items as well as for an unknown one. */
+    @Test
+    void aGraveWithoutItemsIsNotUnreadable() {
+        NewerGraveApi.inGrave = null;
+        FakeGraves.INSTANCE.items = List.of();
+        FakeGraves.INSTANCE.otherSlots = List.of();
+        GraveLink.useApi(NewerGraveApi.class.getName(), FakeGraves.class.getName());
+        assertEquals(List.of(), GraveLink.contents(null, UUID.randomUUID()));
+        GraveLink.useApi(NewerGraveApi.class.getName(), "does.not.Exist");
+        assertNull(GraveLink.contents(null, UUID.randomUUID()));
+    }
+
+    /** Graves_LD 1.0.7's GraveRestoreApi. */
+    public static final class NewerGraveApi {
+        static List<ItemStack> inGrave;
+
+        public static List<ItemStack> graveItems(net.minecraft.server.MinecraftServer server, UUID graveId) {
+            return inGrave;
+        }
+
+        public static List<ItemStack> keptItems(net.minecraft.server.MinecraftServer server, UUID graveId) {
+            return List.of(named("soulbound"));
+        }
+    }
+
     @Test
     void unreadableContentsAreNotAnEmptyGrave() {
         GraveLink.useApi(FakeGraveApi.class.getName(), "does.not.Exist");
-        assertNull(GraveLink.contents(UUID.randomUUID()));
+        assertNull(GraveLink.contents(null, UUID.randomUUID()));
         GraveLink.useApi(FakeGraveApi.class.getName(), String.class.getName());
-        assertNull(GraveLink.contents(UUID.randomUUID()));
+        assertNull(GraveLink.contents(null, UUID.randomUUID()));
     }
 }

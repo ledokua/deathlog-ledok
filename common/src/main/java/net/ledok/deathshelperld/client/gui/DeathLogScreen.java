@@ -365,11 +365,11 @@ public class DeathLogScreen extends CanvasScreen {
         }
     }
 
-    private void restore(int index, int fingerprint) {
+    private void restore(int index, int fingerprint, boolean add) {
         int at = locate(index, fingerprint);
         if (restoreBlockedReason != null || at < 0) return;
 
-        storage.restore(at);
+        storage.restore(at, add);
         Toast.text(canvas, Component.translatable("deathshelper_ld.restore_requested"), canvas.theme().accent());
     }
 
@@ -391,6 +391,7 @@ public class DeathLogScreen extends CanvasScreen {
         dialog.background(r -> t.widgets().popup().create(0, 0, r.width(), r.height()));
         dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.title")).color(t.ink()).shadow(true).maxWidth(textWidth));
         dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.body", info.getListName())).color(t.inkMid()).maxWidth(textWidth));
+        if (storage.canAdd()) dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.add")).color(t.inkMid()).maxWidth(textWidth));
         dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.grave")).color(t.inkMid()).maxWidth(textWidth));
         dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.kept")).color(t.inkMid()).maxWidth(textWidth));
         info.restoredMarker().ifPresent(marker -> dialog.item(TextNode.of(Component.translatable("deathshelper_ld.restore_confirm.already", marker)
@@ -405,9 +406,15 @@ public class DeathLogScreen extends CanvasScreen {
         buttons.margins(Insets.of(4, 0, 0, 0));
         buttons.spacer();
         buttons.item(dialogButton(Component.translatable("gui.cancel"), () -> modal[0].close()));
-        buttons.item(dialogButton(Component.translatable("deathshelper_ld.action.restore"), () -> {
+        if (storage.canAdd()) {
+            buttons.item(dialogButton(Component.translatable("deathshelper_ld.action.add"), () -> {
+                modal[0].close();
+                restore(index, fingerprint, true);
+            })).tooltip(Component.translatable("deathshelper_ld.action.add.tooltip"));
+        }
+        buttons.item(dialogButton(Component.translatable("deathshelper_ld.action.replace"), () -> {
             modal[0].close();
-            restore(index, fingerprint);
+            restore(index, fingerprint, false);
         }));
 
         dialog.layoutIn(-1, -1);

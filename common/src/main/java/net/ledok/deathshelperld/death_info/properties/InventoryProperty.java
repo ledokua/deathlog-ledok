@@ -3,6 +3,7 @@ package net.ledok.deathshelperld.death_info.properties;
 import net.ledok.deathshelperld.DeathsHelperLd;
 import net.ledok.deathshelperld.death_info.DeathInfoPropertyType;
 import net.ledok.deathshelperld.death_info.RestorableDeathInfoProperty;
+import net.ledok.deathshelperld.death_info.StackPool;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
@@ -89,6 +90,31 @@ public class InventoryProperty implements RestorableDeathInfoProperty {
     public int restore(ServerPlayer player) {
         restoreInto(player.getInventory());
         return 0;
+    }
+
+    /** Into their own places where those are empty, the rest wherever there is one. */
+    @Override
+    public int add(ServerPlayer player, StackPool kept) {
+        return ExtraItemsProperty.give(player, addInto(player.getInventory(), kept));
+    }
+
+    /** Fills empty places; returns the stacks whose place is taken. */
+    List<ItemStack> addInto(Inventory inventory, StackPool kept) {
+        var left = new ArrayList<ItemStack>();
+        fill(playerArmor, inventory.armor, ARMOR_SLOTS, kept, left);
+        fill(playerItems, inventory.items, MAIN_SLOTS, kept, left);
+        fill(playerItems.subList(MAIN_SLOTS, ITEM_SLOTS), inventory.offhand, 1, kept, left);
+        inventory.setChanged();
+        return left;
+    }
+
+    private static void fill(List<ItemStack> from, NonNullList<ItemStack> to, int places, StackPool kept, List<ItemStack> left) {
+        for (int i = 0; i < places; i++) {
+            var stack = kept.without(from.get(i));
+            if (stack.isEmpty()) continue;
+            if (i < to.size() && to.get(i).isEmpty()) to.set(i, stack);
+            else left.add(stack);
+        }
     }
 
     /** Replaces everything the inventory holds, places other mods add included. */

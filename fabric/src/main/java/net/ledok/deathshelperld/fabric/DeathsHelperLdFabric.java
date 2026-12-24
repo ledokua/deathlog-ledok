@@ -23,6 +23,7 @@ public final class DeathsHelperLdFabric implements ModInitializer {
         // Payloads (both directions must be registered on both sides).
         PayloadTypeRegistry.playC2S().register(DeathLogPackets.InfoRequest.TYPE, DeathLogPackets.InfoRequest.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(DeathLogPackets.RestoreRequest.TYPE, DeathLogPackets.RestoreRequest.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(DeathLogPackets.AddRequest.TYPE, DeathLogPackets.AddRequest.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(DeathLogPackets.DeletionRequest.TYPE, DeathLogPackets.DeletionRequest.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(DeathLogPackets.OpenScreen.TYPE, DeathLogPackets.OpenScreen.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(DeathLogPackets.DeathInfoData.TYPE, DeathLogPackets.DeathInfoData.STREAM_CODEC);
@@ -31,6 +32,8 @@ public final class DeathsHelperLdFabric implements ModInitializer {
                 (payload, context) -> DeathsHelperLdServer.handleInfoRequest(context.player(), payload));
         ServerPlayNetworking.registerGlobalReceiver(DeathLogPackets.RestoreRequest.TYPE,
                 (payload, context) -> DeathsHelperLdServer.handleRestoreRequest(context.player(), payload));
+        ServerPlayNetworking.registerGlobalReceiver(DeathLogPackets.AddRequest.TYPE,
+                (payload, context) -> DeathsHelperLdServer.handleAddRequest(context.player(), payload));
         ServerPlayNetworking.registerGlobalReceiver(DeathLogPackets.DeletionRequest.TYPE,
                 (payload, context) -> DeathsHelperLdServer.handleDeletionRequest(context.player(), payload));
 

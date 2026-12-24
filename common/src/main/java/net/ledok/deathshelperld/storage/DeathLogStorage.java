@@ -13,8 +13,15 @@ public interface DeathLogStorage {
 
     void delete(DeathInfo info);
 
-    /** Restores entry {@code index} of {@link #getDeathInfoList()} onto its player. */
-    void restore(int index);
+    /**
+     * Restores entry {@code index} of {@link #getDeathInfoList()} onto its player.
+     *
+     * @param add on top of what they carry now, instead of replacing it (only if {@link #canAdd})
+     */
+    void restore(int index, boolean add);
+
+    /** False for a server whose version can only replace. */
+    boolean canAdd();
 
     /** The registries entries were decoded with (item tooltips, /give commands). */
     RegistryAccess registries();

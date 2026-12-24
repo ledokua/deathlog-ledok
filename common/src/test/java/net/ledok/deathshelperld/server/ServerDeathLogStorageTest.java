@@ -190,4 +190,115 @@ class ServerDeathLogStorageTest {
         assertEquals(-1, DeathsHelperLdServer.latestDeath(List.of(snapshot)));
         assertEquals(-1, DeathsHelperLdServer.latestDeath(List.of()));
     }
+
+    private static final java.time.LocalDateTime CUTOFF = java.time.LocalDateTime.of(2026, 12, 22, 12, 0);
+
+    @Test
+    void oldDeathsAreDeletedForGood(@TempDir Path dir) throws Exception {
+        var cached = UUID.randomUUID();
+        var onDisk = UUID.randomUUID();
+        var allOld = UUID.randomUUID();
+        var main = new MainThread();
+        var storage = new ServerDeathLogStorage(RegistryAccess.EMPTY, dir, main);
+        for (var profile : List.of(cached, onDisk)) {
+            for (var time : List.of("2026-12-22 11:59:59", "2026-12-22 12:00:00", "no time", "2027-01-01 00:00:00")) storage.add(profile, death(time));
+        }
+        storage.add(allOld, death("2026-12-01 00:00:00"));
+        var list = new ArrayList<List<DeathInfo>>();
+        storage.withDeathInfoList(cached, list::add);
+        main.drain();
+        assertEquals(4, list.get(0).size());
+
+        storage.deleteBefore(CUTOFF);
+        assertEquals(3, list.get(0).size(), "in memory right away");
+        main.drain();
+        assertEquals(3, entriesIn(storage.file(cached)));
+        assertEquals(3, entriesIn(storage.file(onDisk)));
+        assertFalse(Files.exists(storage.file(allOld)));
+        assertFalse(storage.hasLog(allOld));
+        assertTrue(storage.hasLog(onDisk));
+    }
+
+    /** The log is read before the cleanup reaches the file, and handed out after it. */
+    @Test
+    void aLogReadDuringTheCleanupHasNoOldDeaths(@TempDir Path dir) throws Exception {
+        var profile = UUID.randomUUID();
+        var main = new MainThread();
+        var storage = new ServerDeathLogStorage(RegistryAccess.EMPTY, dir, main);
+        storage.add(profile, death("2026-12-01 00:00:00"));
+        storage.add(profile, death("2026-12-24 00:00:00"));
+        var list = new ArrayList<List<DeathInfo>>();
+        storage.withDeathInfoList(profile, list::add);
+        storage.deleteBefore(CUTOFF);
+        main.drain();
+        assertEquals(1, list.get(0).size());
+        assertEquals(1, entriesIn(storage.file(profile)));
+    }
+
+    @Test
+    void aDeathDuringTheCleanupKeepsThePlayerKnown(@TempDir Path dir) throws Exception {
+        var profile = UUID.randomUUID();
+        var main = new MainThread();
+        var storage = new ServerDeathLogStorage(RegistryAccess.EMPTY, dir, main);
+        storage.add(profile, death("2026-12-01 00:00:00"));
+        storage.deleteBefore(CUTOFF);
+        storage.add(profile, death("2026-12-24 00:00:00"));
+        main.drain();
+        assertTrue(storage.hasLog(profile));
+        assertEquals(1, entriesIn(storage.file(profile)));
+    }
+
+    @Test
+    void deletedEntriesCountFromTheirDeletion(@TempDir Path dir) throws Exception {
+        var profile = UUID.randomUUID();
+        var main = new MainThread();
+        var storage = new ServerDeathLogStorage(RegistryAccess.EMPTY, dir, main);
+        storage.add(profile, death("2026-12-01 00:00:00"));
+        var list = new ArrayList<List<DeathInfo>>();
+        storage.withDeathInfoList(profile, list::add);
+        main.drain();
+        storage.delete(list.get(0).get(0), profile, "Admin"); // now
+        storage.deleteBefore(CUTOFF);
+        main.drain();
+        assertEquals(1, entriesIn(storage.deletedFile(profile)));
+
+        storage.deleteBefore(java.time.LocalDateTime.now().plusMinutes(1));
+        main.drain();
+        assertFalse(Files.exists(storage.deletedFile(profile)));
+    }
+
+    @Test
+    void filesThatCantBeReadAreNotTouched(@TempDir Path dir) throws Exception {
+        var broken = UUID.randomUUID();
+        var newer = UUID.randomUUID();
+        Files.writeString(dir.resolve(broken + ".dat"), "not nbt");
+        var root = new net.minecraft.nbt.CompoundTag();
+        root.putInt("FormatRevision", 99);
+        NbtIo.write(root, dir.resolve(newer + ".dat"));
+        var before = Files.readAllBytes(dir.resolve(newer + ".dat"));
+
+        var main = new MainThread();
+        var storage = new ServerDeathLogStorage(RegistryAccess.EMPTY, dir, main);
+        storage.deleteBefore(CUTOFF);
+        main.drain();
+        assertEquals("not nbt", Files.readString(storage.file(broken)));
+        assertArrayEquals(before, Files.readAllBytes(storage.file(newer)));
+    }
+
+    @Test
+    void theConfigDefaultsToTwoDaysAndABrokenOneDeletesNothing(@TempDir Path dir) throws Exception {
+        var file = dir.resolve("config").resolve(ServerConfig.FILE);
+        assertEquals(2, ServerConfig.load(file).keepDays());
+        assertTrue(Files.readString(file).contains("\"delete_deaths_after_days\": 2"));
+        assertEquals(2, ServerConfig.load(file).keepDays());
+
+        for (var text : List.of("{\"delete_deaths_after_days\": 0}", "{\"delete_deaths_after_days\": -1}", "{\"delete_deaths_after_days\": 1.5}",
+                "{\"delete_deaths_after_days\": \"soon\"}", "{\"delete_deaths_after_days\": null}", "{delete", "", "[]")) {
+            Files.writeString(file, text);
+            assertEquals(0, ServerConfig.load(file).keepDays(), text);
+            assertEquals(text, Files.readString(file), "left as it is");
+        }
+        Files.writeString(file, "{\"delete_deaths_after_days\": 14}");
+        assertEquals(14, ServerConfig.load(file).keepDays());
+    }
 }

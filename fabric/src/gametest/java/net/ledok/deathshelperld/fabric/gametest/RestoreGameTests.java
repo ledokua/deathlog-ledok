@@ -166,6 +166,118 @@ public final class RestoreGameTests implements FabricGameTest {
         helper.succeed();
     }
 
+    /** {@code add}: what the player holds stays, the death's items and XP come on top. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
+    public void commandThatAdds(GameTestHelper helper) throws ReflectiveOperationException {
+        if (FabricLoader.getInstance().isModLoaded("yigd")) {
+            helper.succeed(); // refuses: there is no grave for a death that never happened (see addAfterADeath)
+            return;
+        }
+        var player = player(helper);
+        var inventory = player.getInventory();
+        fill(inventory, 10, 0);
+        player.setExperienceLevels(10);
+        player.containerMenu.setCarried(new ItemStack(Items.GOLD_INGOT, 7));
+        startLog(helper);
+        log.store(Component.literal("test"), player);
+        player.containerMenu.setCarried(ItemStack.EMPTY);
+
+        var expected = contents(inventory);
+        count(expected, new ItemStack(Items.GOLD_INGOT, 7));
+        inventory.clearContent();
+        inventory.setItem(3, new ItemStack(Items.DIRT, 5));
+        count(expected, new ItemStack(Items.DIRT, 5));
+        player.setExperienceLevels(0);
+
+        var commands = helper.getLevel().getServer().getCommands();
+        helper.startSequence()
+                .thenExecute(() -> commands.performPrefixedCommand(staff(player), "deaths restore @p 0 add"))
+                .thenWaitUntil(() -> helper.assertTrue(contents(inventory).equals(expected), "both; " + difference(expected, contents(inventory))))
+                .thenExecute(() -> helper.assertTrue(inventory.getItem(3).is(Items.DIRT), "not moved"))
+                .thenExecute(() -> helper.assertTrue(player.experienceLevel == 10, "levels: " + player.experienceLevel))
+                .thenExecute(() -> commands.performPrefixedCommand(staff(player), "deaths restore @p 0 add"))
+                .thenExecuteAfter(5, () -> helper.assertTrue(contents(inventory).equals(expected), "a second one is refused"))
+                .thenExecute(() -> player.connection.disconnect(Component.literal("test done")))
+                .thenSucceed();
+    }
+
+    /** Dies with Graves_LD, then gets the items added to what they picked up since: the grave is emptied, nothing doubled. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
+    public void addAfterADeath(GameTestHelper helper) throws ReflectiveOperationException {
+        if (!FabricLoader.getInstance().isModLoaded("yigd")) {
+            helper.succeed();
+            return;
+        }
+        startLog(helper);
+        var player = player(helper);
+        player.moveTo(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1.5, 2, 1.5)));
+        fill(player.getInventory(), 20, 0);
+        var expected = contents(player.getInventory());
+        // 1.0.7+ can say what the player kept; and takes the cursor item; with an older version adding is refused
+        boolean knowsKept = java.util.Arrays.stream(Class.forName("com.b1n_ry.yigd.api.GraveRestoreApi").getMethods()).anyMatch(method -> method.getName().equals("keptItems"));
+        if (knowsKept) {
+            player.containerMenu.setCarried(new ItemStack(Items.GOLD_INGOT, 7));
+            count(expected, new ItemStack(Items.GOLD_INGOT, 7));
+        }
+        player.kill();
+        var alive = helper.getLevel().getServer().getPlayerList().respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+        alive.moveTo(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1.5, 2, 1.5)));
+        System.out.println("[restore-test] kept at the death: " + contents(alive.getInventory()));
+        alive.getInventory().setItem(30, new ItemStack(Items.DIRT, 5));
+        var held = contents(alive.getInventory());
+        if (!knowsKept) {
+            expected.clear();
+            expected.putAll(held);
+        } else count(expected, new ItemStack(Items.DIRT, 5));
+
+        var commands = helper.getLevel().getServer().getCommands();
+        helper.startSequence()
+                .thenExecute(() -> commands.performPrefixedCommand(staff(alive), "deaths restore @p 0 add"))
+                .thenWaitUntil(() -> helper.assertTrue(contents(alive.getInventory()).equals(expected), "once; " + difference(expected, contents(alive.getInventory()))))
+                .thenExecuteAfter(5, () -> helper.assertTrue(contents(alive.getInventory()).equals(expected), "still, some ticks later"))
+                .thenExecute(() -> alive.connection.disconnect(Component.literal("test done")))
+                .thenSucceed();
+    }
+
+    /** With Inventory_LD (0.2.0+, slots on in its config): the weapon of slot B comes back to slot B. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
+    public void weaponSlots(GameTestHelper helper) throws ReflectiveOperationException {
+        java.lang.reflect.Method slotsOn;
+        try {
+            slotsOn = Class.forName("net.ledok.inventory_ld.api.InventoryApi").getMethod("weaponSlots", net.minecraft.world.entity.player.Player.class);
+        } catch (ClassNotFoundException e) {
+            System.out.println("[restore-test] no weapon slots, test skipped");
+            helper.succeed();
+            return;
+        }
+        var player = player(helper);
+        var inventory = player.getInventory();
+        startLog(helper);
+        var before = new TreeMap<String, Integer>();
+        var commands = helper.getLevel().getServer().getCommands();
+        helper.startSequence()
+                // off until the player's first server tick
+                .thenWaitUntil(() -> {
+                    try {
+                        helper.assertTrue((boolean) slotsOn.invoke(null, player), "the player has weapon slots");
+                    } catch (ReflectiveOperationException e) {
+                        throw new IllegalStateException(e);
+                    }
+                })
+                .thenExecute(() -> {
+                    inventory.setItem(42, new ItemStack(Items.IRON_SWORD));
+                    inventory.setItem(43, new ItemStack(Items.COBBLESTONE, 5));
+                    before.putAll(contents(inventory));
+                    log.store(Component.literal("test"), player);
+                    inventory.clearContent();
+                    commands.performPrefixedCommand(staff(player), "deaths restore @p 0 force");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(contents(inventory).equals(before), "everything once; " + difference(before, contents(inventory))))
+                .thenExecuteAfter(5, () -> helper.assertTrue(inventory.getItem(41).isEmpty() && inventory.getItem(42).is(Items.IRON_SWORD), "still in slot B some ticks later: " + inventory.getItem(42)))
+                .thenExecute(() -> player.connection.disconnect(Component.literal("test done")))
+                .thenSucceed();
+    }
+
     /**
      * The staff command itself, on a player who holds (extra) stacks by then: they get the death's items, what they held
      * is in the snapshot, and restoring that one brings it back. Nothing is lost or doubled either way.

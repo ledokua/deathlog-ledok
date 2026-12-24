@@ -112,23 +112,58 @@ public final class GraveLink {
      * Copies of all stacks a grave would give its owner: the player inventory and other mods' slots, without those that
      * were kept, dropped or destroyed at the death. Null if they can't be read; the grave must then not be emptied.
      */
-    public static @Nullable List<ItemStack> contents(UUID graveId) {
+    public static @Nullable List<ItemStack> contents(MinecraftServer server, UUID graveId) {
         try {
-            var manager = Class.forName(gravesClass);
-            var grave = (Optional<?>) manager.getMethod("getGrave", UUID.class).invoke(manager.getField("INSTANCE").get(null), graveId);
-            if (grave.isEmpty()) return null;
-            Object inventory = call(grave.get(), "getInventoryComponent");
-            Predicate<Object> inGrave = rule -> ((Enum<?>) rule).name().equals("PUT_IN_GRAVE");
-            Object kept = inventory.getClass().getMethod("filteredInv", Predicate.class).invoke(inventory, inGrave);
-
-            var stacks = new ArrayList<ItemStack>();
-            for (Object item : (List<?>) call(kept, "getItems")) stacks.add((ItemStack) item.getClass().getField("stack").get(item));
-            for (Object stack : (List<?>) kept.getClass().getMethod("getAllExtraItems", boolean.class).invoke(kept, true)) stacks.add((ItemStack) stack);
-            return stacks.stream().filter(stack -> !stack.isEmpty()).map(ItemStack::copy).toList();
+            // null from the API can also mean "nothing in it": the grave itself tells the two apart
+            var fromApi = fromApi("graveItems", server, graveId);
+            return fromApi != null ? fromApi : readContents(graveId);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            DeathsHelperLd.LOGGER.error("Could not read what Graves_LD grave {} holds", graveId, e);
+            DeathsHelperLd.LOGGER.error("Could not read the items of Graves_LD grave {}", graveId, e);
             return null;
         }
+    }
+
+    /**
+     * Copies of the stacks the player kept at the death (soulbound), as they were then. Null if unknown; an emptied grave
+     * has forgotten them, so ask before {@link #consumeForRestore}. Always null before Graves_LD 1.0.7: its record held the
+     * very stacks the player went on using, so a worn tool would no longer be recognized as the kept one.
+     */
+    public static @Nullable List<ItemStack> kept(MinecraftServer server, UUID graveId) {
+        try {
+            return fromApi("keptItems", server, graveId);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            DeathsHelperLd.LOGGER.error("Could not read what was kept at the death of Graves_LD grave {}", graveId, e);
+            return null;
+        }
+    }
+
+    /** What an API method added in Graves_LD 1.0.7 returns; null without that method. */
+    private static @Nullable List<ItemStack> fromApi(String name, MinecraftServer server, UUID graveId) throws ReflectiveOperationException {
+        java.lang.reflect.Method method;
+        try {
+            method = Class.forName(apiClass).getMethod(name, MinecraftServer.class, UUID.class);
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+        var stacks = (List<?>) method.invoke(null, server, graveId);
+        return stacks == null ? null : copies(stacks);
+    }
+
+    private static @Nullable List<ItemStack> readContents(UUID graveId) throws ReflectiveOperationException {
+        var manager = Class.forName(gravesClass);
+        var grave = (Optional<?>) manager.getMethod("getGrave", UUID.class).invoke(manager.getField("INSTANCE").get(null), graveId);
+        if (grave.isEmpty()) return null;
+        Object inventory = call(grave.get(), "getInventoryComponent");
+        Predicate<Object> inGrave = rule -> ((Enum<?>) rule).name().equals("PUT_IN_GRAVE");
+        Object part = inventory.getClass().getMethod("filteredInv", Predicate.class).invoke(inventory, inGrave);
+        var stacks = new ArrayList<Object>();
+        for (Object item : (List<?>) call(part, "getItems")) stacks.add(item.getClass().getField("stack").get(item));
+        stacks.addAll((List<?>) part.getClass().getMethod("getAllExtraItems", boolean.class).invoke(part, true));
+        return copies(stacks);
+    }
+
+    private static List<ItemStack> copies(List<?> stacks) {
+        return stacks.stream().map(ItemStack.class::cast).filter(stack -> !stack.isEmpty()).map(ItemStack::copy).toList();
     }
 
     private static Object call(Object on, String method) throws ReflectiveOperationException {

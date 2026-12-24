@@ -14,6 +14,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -47,6 +48,10 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
     private final Set<UUID> known = new HashSet<>();
     private final Path deathLogDir;
     private final Executor mainThread;
+    /** Entries from before this moment are deleted; null keeps everything. */
+    private @Nullable LocalDateTime cutoff;
+    /** Players with a death since the last {@link #deleteBefore}: their file is needed even if that one removed it. */
+    private final Set<UUID> recordedSince = new HashSet<>();
     private boolean closed;
 
     private record Loading(List<Consumer<List<DeathInfo>>> waiting, List<DeathInfo> recorded) {}
@@ -110,6 +115,7 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
             loading.remove(profile);
 
             List<DeathInfo> list;
+            if (result != null && cutoff != null) result.removeIf(info -> expired(info, cutoff)); // read before a cleanup
             if (result == null) {
                 LOGGER.error("Deaths of {} will not be recorded or changed until {} is fixed or removed", profile, file(profile));
                 unreadable.add(profile);
@@ -178,6 +184,32 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
         save(file(profile), list);
     }
 
+    /**
+     * Deletes every player's entries from before {@code cutoff} for good, those in {@code deleted/} too (they count from
+     * their deletion). Files are read and rewritten on the IO thread; what is in memory changes right away.
+     */
+    public void deleteBefore(LocalDateTime cutoff) {
+        this.cutoff = cutoff;
+        recordedSince.clear();
+        deathInfos.values().forEach(list -> list.removeIf(info -> expired(info, cutoff)));
+
+        for (var profile : List.copyOf(known)) {
+            var file = file(profile);
+            deleteBefore(file, cutoff, count -> {
+                LOGGER.info("Deleted {} deaths of {} from before {}", count, profile, cutoff.withNano(0));
+                if (Files.exists(file)) return;
+                mainThread.execute(() -> {
+                    if (!recordedSince.contains(profile)) known.remove(profile);
+                });
+            });
+        }
+        var deletedDir = deletedFile(new UUID(0, 0)).getParent();
+        if (!Files.isDirectory(deletedDir)) return;
+        for (var profile : listProfiles(deletedDir)) {
+            deleteBefore(deletedFile(profile), cutoff, count -> LOGGER.info("Deleted {} entries of {} from the deleted log", count, profile));
+        }
+    }
+
     /** Marks an entry as restored and saves the log, so the same death is not restored twice by mistake. */
     public void markRestored(DeathInfo info, UUID profile, String by) {
         info.markRestored(by, now());
@@ -203,7 +235,7 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
      * the IO thread, and to the list in memory if it is loaded (or being loaded).
      */
     public void store(Component deathMessage, Player player) {
-        add(player.getUUID(), capture(deathMessage, player, new LocationProperty("Server", true)));
+        add(player.getUUID(), captureDeath(deathMessage, player, new LocationProperty("Server", true)));
     }
 
     /**
@@ -219,6 +251,7 @@ public class ServerDeathLogStorage extends BaseDeathLogStorage {
 
     void add(UUID profile, DeathInfo info) {
         known.add(profile);
+        recordedSince.add(profile);
         var list = deathInfos.get(profile);
         if (list != null) {
             list.add(info);

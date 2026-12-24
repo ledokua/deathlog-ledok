@@ -1,6 +1,7 @@
 package net.ledok.deathshelperld.client;
 
 import net.ledok.deathshelperld.death_info.DeathInfo;
+import net.ledok.deathshelperld.death_info.StackPool;
 import net.ledok.deathshelperld.death_info.properties.LocationProperty;
 import net.ledok.deathshelperld.platform.Platform;
 import net.ledok.deathshelperld.storage.BaseDeathLogStorage;
@@ -84,7 +85,7 @@ public class ClientDeathLogStorage extends BaseDeathLogStorage implements DeathL
     }
 
     public DeathInfo store(Component deathMessage, Player player) {
-        var deathInfo = capture(deathMessage, player, location);
+        var deathInfo = captureDeath(deathMessage, player, location);
         deathInfos.add(deathInfo);
         // only the new entry is encoded here (audit L5); the file is read and written on the IO thread
         if (!isErrored()) append(deathLogFile, deathInfo);
@@ -98,7 +99,12 @@ public class ClientDeathLogStorage extends BaseDeathLogStorage implements DeathL
     }
 
     @Override
-    public void restore(int index) {
+    public boolean canAdd() {
+        return true;
+    }
+
+    @Override
+    public void restore(int index, boolean add) {
         var client = Minecraft.getInstance();
         var server = client.getSingleplayerServer();
         if (server == null || client.player == null || index < 0 || index >= deathInfos.size()) return;
@@ -116,9 +122,10 @@ public class ClientDeathLogStorage extends BaseDeathLogStorage implements DeathL
                 return;
             }
 
-            int dropped = DeathInfo.decode(encoded, server.registryAccess()).restore(player);
+            var info = DeathInfo.decode(encoded, server.registryAccess());
+            int dropped = add ? info.add(player, new StackPool(List.of())) : info.restore(player);
             if (dropped > 0) player.sendSystemMessage(Component.translatable("deathshelper_ld.command.dropped", dropped).withStyle(ChatFormatting.GOLD));
-            player.sendSystemMessage(Component.translatable("deathshelper_ld.restored_own").withStyle(ChatFormatting.GRAY));
+            player.sendSystemMessage(Component.translatable(add ? "deathshelper_ld.added_own" : "deathshelper_ld.restored_own").withStyle(ChatFormatting.GRAY));
         });
     }
 

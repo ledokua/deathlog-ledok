@@ -46,7 +46,7 @@ public class DeathInfo {
     public static final String INCOMPLETE_KEY = "incomplete";
 
     /** Display and restore order after loading (NBT compounds don't keep insertion order; the inventory is cleared first); other keys follow alphabetically. */
-    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, INCOMPLETE_KEY, SNAPSHOT_KEY, RESTORED_KEY, DELETED_KEY, INVENTORY_KEY, ExtraItemsProperty.KEY);
+    private static final List<String> KEY_ORDER = List.of(COORDINATES_KEY, DIMENSION_KEY, LOCATION_KEY, SCORE_KEY, DEATH_MESSAGE_KEY, TIME_OF_DEATH_KEY, INCOMPLETE_KEY, SNAPSHOT_KEY, RESTORED_KEY, DELETED_KEY, INVENTORY_KEY, ExtraItemsProperty.KEY, ExtraItemsProperty.CURSOR_KEY);
     private static final Comparator<String> KEY_COMPARATOR = Comparator
             .<String>comparingInt(key -> KEY_ORDER.contains(key) ? KEY_ORDER.indexOf(key) : KEY_ORDER.size())
             .thenComparing(Comparator.naturalOrder());
@@ -149,6 +149,15 @@ public class DeathInfo {
         int dropped = 0;
         for (var property : properties.values()) {
             if (property instanceof RestorableDeathInfoProperty restorable) dropped += restorable.restore(player);
+        }
+        return dropped;
+    }
+
+    /** Like {@link #restore}, but on top of what the player has now, without what they {@code kept} at the death. */
+    public int add(ServerPlayer player, StackPool kept) {
+        int dropped = 0;
+        for (var property : properties.values()) {
+            if (property instanceof RestorableDeathInfoProperty restorable) dropped += restorable.add(player, kept);
         }
         return dropped;
     }

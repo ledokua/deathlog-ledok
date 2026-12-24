@@ -7,6 +7,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 public final class FabricClientNetwork {
     private FabricClientNetwork() {}
 
+    public static boolean canSend(CustomPacketPayload.Type<?> type) {
+        return ClientPlayNetworking.canSend(type);
+    }
+
     public static void send(CustomPacketPayload payload) {
         if (ClientPlayNetworking.canSend(payload.type())) ClientPlayNetworking.send(payload);
     }

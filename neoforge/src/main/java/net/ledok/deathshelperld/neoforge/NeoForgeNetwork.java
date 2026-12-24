@@ -20,6 +20,11 @@ public final class NeoForgeNetwork implements Network {
     }
 
     @Override
+    public boolean canSendToServer(CustomPacketPayload.Type<?> type) {
+        return FMLEnvironment.dist.isClient() && NeoForgeClientNetwork.canSend(type);
+    }
+
+    @Override
     public void sendToServer(CustomPacketPayload payload) {
         if (FMLEnvironment.dist.isClient() && NeoForgeClientNetwork.canSend(payload.type())) PacketDistributor.sendToServer(payload);
     }

@@ -6,6 +6,9 @@ import net.ledok.deathshelperld.death_info.DeathInfo;
 import net.ledok.deathshelperld.death_info.DeathInfoPropertyType;
 import net.ledok.deathshelperld.death_info.ItemListProperty;
 import net.ledok.deathshelperld.death_info.RestorableDeathInfoProperty;
+import net.ledok.deathshelperld.death_info.StackPool;
+import net.ledok.deathshelperld.death_info.properties.ExtraItemsProperty;
+import dev.emi.trinkets.api.TrinketComponent;
 import dev.emi.trinkets.api.TrinketsApi;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.HolderLookup;
@@ -19,6 +22,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The player's Trinkets slots, kept as the component's own NBT ({@code {<group>: {<slot>: {Items: [...],
@@ -82,6 +86,29 @@ public class TrinketComponentProperty implements RestorableDeathInfoProperty, It
             TrinketsApi.TRINKET_COMPONENT.sync(player);
         });
         return 0;
+    }
+
+    /** Into their own slots where those exist and are empty, the rest into the inventory. */
+    @Override
+    public int add(ServerPlayer player, StackPool kept) {
+        var ops = player.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        var left = new ArrayList<ItemStack>();
+        var inventory = TrinketsApi.getTrinketComponent(player).map(TrinketComponent::getInventory).orElse(Map.of());
+        for (var groupKey : componentNbt.getAllKeys()) {
+            var group = componentNbt.getCompound(groupKey);
+            for (var slotKey : group.getAllKeys()) {
+                var slots = inventory.getOrDefault(groupKey, Map.of()).get(slotKey);
+                var list = group.getCompound(slotKey).getList("Items", Tag.TAG_COMPOUND);
+                for (int i = 0; i < list.size(); i++) {
+                    var stack = kept.without(ItemStack.CODEC.parse(ops, list.getCompound(i)).result().orElse(ItemStack.EMPTY));
+                    if (stack.isEmpty()) continue;
+                    if (slots != null && i < slots.getContainerSize() && slots.getItem(i).isEmpty()) slots.setItem(i, stack);
+                    else left.add(stack);
+                }
+            }
+        }
+        TrinketsApi.TRINKET_COMPONENT.sync(player);
+        return ExtraItemsProperty.give(player, left);
     }
 
     public static void apply(DeathInfo info, Player player) {

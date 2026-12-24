@@ -21,6 +21,11 @@ public final class FabricNetwork implements Network {
     }
 
     @Override
+    public boolean canSendToServer(CustomPacketPayload.Type<?> type) {
+        return isClient() && FabricClientNetwork.canSend(type);
+    }
+
+    @Override
     public void sendToServer(CustomPacketPayload payload) {
         if (isClient()) FabricClientNetwork.send(payload);
     }

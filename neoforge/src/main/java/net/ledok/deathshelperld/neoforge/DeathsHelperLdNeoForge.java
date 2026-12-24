@@ -51,6 +51,8 @@ public final class DeathsHelperLdNeoForge {
                 (p, ctx) -> DeathsHelperLdServer.handleInfoRequest(player(ctx), p));
         r.playToServer(DeathLogPackets.RestoreRequest.TYPE, DeathLogPackets.RestoreRequest.STREAM_CODEC,
                 (p, ctx) -> DeathsHelperLdServer.handleRestoreRequest(player(ctx), p));
+        r.playToServer(DeathLogPackets.AddRequest.TYPE, DeathLogPackets.AddRequest.STREAM_CODEC,
+                (p, ctx) -> DeathsHelperLdServer.handleAddRequest(player(ctx), p));
         r.playToServer(DeathLogPackets.DeletionRequest.TYPE, DeathLogPackets.DeletionRequest.STREAM_CODEC,
                 (p, ctx) -> DeathsHelperLdServer.handleDeletionRequest(player(ctx), p));
 

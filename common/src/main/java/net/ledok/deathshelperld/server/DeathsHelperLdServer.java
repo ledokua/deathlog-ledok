@@ -3,6 +3,8 @@ package net.ledok.deathshelperld.server;
 import net.ledok.deathshelperld.DeathsHelperLd;
 import net.ledok.deathshelperld.DeathsHelperText;
 import net.ledok.deathshelperld.death_info.DeathInfo;
+import net.ledok.deathshelperld.death_info.DeathInfoProperty;
+import net.ledok.deathshelperld.death_info.StackPool;
 import net.ledok.deathshelperld.network.DeathLogPackets;
 import net.ledok.deathshelperld.platform.Network;
 import net.ledok.deathshelperld.platform.Platform;
@@ -11,6 +13,7 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -18,6 +21,7 @@ import com.mojang.brigadier.exceptions.Dynamic2CommandExceptionType;
 import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -46,6 +50,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -91,7 +96,12 @@ public final class DeathsHelperLdServer {
     /** Entries {@code /deaths list} prints per page (audit L5: each takes about eight chat lines). */
     static final int LIST_PAGE_SIZE = 5;
 
+    /** How often a running server looks for deaths that became too old. */
+    private static final long CLEANUP_INTERVAL_MILLIS = 60 * 60 * 1000;
+
     private static @Nullable ServerDeathLogStorage storage;
+    private static ServerConfig config = new ServerConfig(0);
+    private static long nextCleanup;
     private static final RequestLimiter LIMITER = new RequestLimiter();
 
     private DeathsHelperLdServer() {}
@@ -99,6 +109,16 @@ public final class DeathsHelperLdServer {
     public static void onServerStarted(MinecraftServer server) {
         if (!server.isDedicatedServer()) return;
         storage = new ServerDeathLogStorage(server);
+        config = ServerConfig.load(Platform.INSTANCE.configDir().resolve(ServerConfig.FILE));
+        nextCleanup = 0;
+        cleanUp();
+    }
+
+    /** Deletes what is older than the config says: at the start, then with the first use of the log in each hour. */
+    private static void cleanUp() {
+        if (storage == null || config.keepDays() == 0 || Util.getMillis() < nextCleanup) return;
+        nextCleanup = Util.getMillis() + CLEANUP_INTERVAL_MILLIS;
+        storage.deleteBefore(LocalDateTime.now().minusDays(config.keepDays()));
     }
 
     public static void onServerStopped(MinecraftServer server) {
@@ -118,6 +138,7 @@ public final class DeathsHelperLdServer {
             // never let logging break the death itself (it runs inside ServerPlayer.die)
             DeathsHelperLd.LOGGER.error("Could not record the death of {}", player.getName().getString(), e);
         }
+        cleanUp();
     }
 
     public static boolean hasPermission(ServerPlayer player, String node) {
@@ -147,20 +168,34 @@ public final class DeathsHelperLdServer {
                 .then(literal("restore").requires(requires(PERMISSION_RESTORE))
                         .then(profileArgument()
                                 .then(argument("index", IntegerArgumentType.integer(0))
-                                        .executes(context -> executeRestore(context, index(context), null, false))
-                                        .then(literal("force").executes(context -> executeRestore(context, index(context), null, true)))
+                                        .executes(context -> executeRestore(context, index(context), null, false, false))
+                                        .then(literal("force").executes(context -> executeRestore(context, index(context), null, false, true)))
+                                        .then(addLiteral(DeathsHelperLdServer::index, context -> null))
                                         // the id /deaths list puts in its suggestions (audit L3): refused if the index now means another death
                                         .then(argument("id", StringArgumentType.word())
-                                                .executes(context -> executeRestore(context, index(context), id(context), false))
-                                                .then(literal("force").executes(context -> executeRestore(context, index(context), id(context), true)))))
-                                .then(literal("latest").executes(context -> executeRestore(context, -1, null, false))
-                                        .then(literal("force").executes(context -> executeRestore(context, -1, null, true))))))
+                                                .executes(context -> executeRestore(context, index(context), id(context), false, false))
+                                                .then(literal("force").executes(context -> executeRestore(context, index(context), id(context), false, true)))
+                                                .then(addLiteral(DeathsHelperLdServer::index, DeathsHelperLdServer::id))))
+                                .then(literal("latest").executes(context -> executeRestore(context, -1, null, false, false))
+                                        .then(literal("force").executes(context -> executeRestore(context, -1, null, false, true)))
+                                        .then(addLiteral(context -> -1, context -> null)))))
                 .then(literal("delete").requires(requires(PERMISSION_DELETE))
                         .then(profileArgument()
                                 .then(argument("index", IntegerArgumentType.integer(0))
                                         .executes(context -> executeDelete(context, index(context), null))
                                         .then(argument("id", StringArgumentType.word())
                                                 .executes(context -> executeDelete(context, index(context), id(context))))))));
+    }
+
+    @FunctionalInterface
+    private interface CommandArgument<T> {
+        T get(CommandContext<CommandSourceStack> context) throws CommandSyntaxException;
+    }
+
+    /** {@code add [force]}: the death's items on top of what the player carries. */
+    private static LiteralArgumentBuilder<CommandSourceStack> addLiteral(CommandArgument<Integer> index, CommandArgument<@Nullable Integer> id) {
+        return literal("add").executes(context -> executeRestore(context, index.get(context), id.get(context), true, false))
+                .then(literal("force").executes(context -> executeRestore(context, index.get(context), id.get(context), true, true)));
     }
 
     private static int index(CommandContext<CommandSourceStack> context) {
@@ -194,6 +229,7 @@ public final class DeathsHelperLdServer {
 
     private static ServerDeathLogStorage activeStorage() throws CommandSyntaxException {
         if (storage == null) throw NOT_ACTIVE.create();
+        cleanUp();
         return storage;
     }
 
@@ -332,7 +368,7 @@ public final class DeathsHelperLdServer {
      * The log copies the items that also go into the player's grave (or drop), so every restore of the same entry
      * creates another full set: a restored entry is refused again unless {@code force} is given.
      */
-    private static int executeRestore(CommandContext<CommandSourceStack> context, int requestedIndex, @Nullable Integer expectedId, boolean force) throws CommandSyntaxException {
+    private static int executeRestore(CommandContext<CommandSourceStack> context, int requestedIndex, @Nullable Integer expectedId, boolean add, boolean force) throws CommandSyntaxException {
         final var targetProfile = getProfile(context);
         final var source = context.getSource();
         return withLog(context, targetProfile.getId(), deathInfoList -> {
@@ -348,17 +384,22 @@ public final class DeathsHelperLdServer {
             checkId(deathInfoList, index, expectedId);
             final var info = deathInfoList.get(index);
             if (!force && info.isRestored()) throw ALREADY_RESTORED.create(index, info.restoredMarker().orElse(""));
-            var grave = settleGrave(info, targetPlayer, force, source.getTextName());
+            var grave = settleGrave(info, targetPlayer, add, force, source.getTextName());
             if (grave.refusal() != null) throw new SimpleCommandExceptionType(grave.refusal()).create();
             if (grave.note() != null) source.sendSuccess(grave::note, true);
 
-            var restored = restore(info, index, targetPlayer, source.getTextName(), grave.handover());
+            var restored = restore(info, index, targetPlayer, source.getPlayer(), source.getTextName(), grave, add, force);
             int snapshot = restored.snapshot();
             if (restored.dropped() > 0) source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.dropped", restored.dropped()).withStyle(ChatFormatting.GOLD), false);
             if (grave.handover().isEmpty()) info.incompleteMarker().ifPresent(missing -> source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.incomplete", missing).withStyle(ChatFormatting.GOLD), false));
-            source.sendSuccess(() -> DeathsHelperText.translatable(force ? "deathshelper_ld.command.restored_forced" : "deathshelper_ld.command.restored", index, targetProfile.getName()), true);
+            source.sendSuccess(() -> DeathsHelperText.translatable(restoredKey(add, force), index, targetProfile.getName()), true);
             if (snapshot >= 0) source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.snapshot_taken", snapshot), false);
         });
+    }
+
+    private static String restoredKey(boolean add, boolean force) {
+        if (add) return force ? "deathshelper_ld.command.added_forced" : "deathshelper_ld.command.added";
+        return force ? "deathshelper_ld.command.restored_forced" : "deathshelper_ld.command.restored";
     }
 
     /** The newest real death: pre-restore snapshots are entries too, but "latest" must never mean one of them. */
@@ -377,7 +418,7 @@ public final class DeathsHelperLdServer {
             checkId(deathInfoList, index, expectedId);
             if (storage == null) throw NOT_ACTIVE.create();
 
-            storage.delete(deathInfoList.get(index), targetProfile.getId(), source.getTextName());
+            delete(source.getServer(), deathInfoList.get(index), index, targetProfile.getId(), source.getPlayer(), source.getTextName());
             source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.deleted", index, targetProfile.getName()), true);
         });
     }
@@ -385,56 +426,66 @@ public final class DeathsHelperLdServer {
     /**
      * What {@link #settleGrave} decided: a refusal (restore must not happen), or an optional note for the staff member and
      * the stacks to give the player on top of the entry, because the emptied grave held them and the entry doesn't.
+     * {@code kept}: what the player kept at the death, for a restore that adds.
      */
-    private record GraveOutcome(@Nullable Component refusal, @Nullable Component note, List<ItemStack> handover) {
-        static final GraveOutcome PROCEED = note(null);
-
+    private record GraveOutcome(@Nullable Component refusal, @Nullable Component note, List<ItemStack> handover, List<ItemStack> kept) {
         static GraveOutcome refuse(Component why) {
-            return new GraveOutcome(why, null, List.of());
+            return new GraveOutcome(why, null, List.of(), List.of());
         }
 
-        static GraveOutcome note(@Nullable Component note) {
-            return new GraveOutcome(null, note, List.of());
+        static GraveOutcome note(@Nullable Component note, List<ItemStack> kept) {
+            return new GraveOutcome(null, note, List.of(), kept);
         }
     }
 
     /**
      * Deals with the Graves_LD grave made for this death (audit H1), before a restore: an unclaimed grave is emptied so
      * the restore is the only copy, a claimed one refuses the restore unless forced (the player already has the items),
-     * (what the grave holds beyond the entry goes to the player as well), a destroyed or missing one lets it through, which is what restores are for. Without Graves_LD nothing changes.
+     * a destroyed or missing one lets it through, which is what restores are for. What the grave holds beyond the entry
+     * goes to the player as well. Without Graves_LD nothing changes.
      */
-    private static GraveOutcome settleGrave(DeathInfo info, ServerPlayer target, boolean force, String staffName) {
+    private static GraveOutcome settleGrave(DeathInfo info, ServerPlayer target, boolean add, boolean force, String staffName) {
         var position = info.getProperty(DeathInfo.COORDINATES_KEY).orElse(null) instanceof CoordinatesProperty coordinates ? coordinates.coordinates() : null;
         var dimensionId = info.getProperty(DeathInfo.DIMENSION_KEY).orElse(null) instanceof StringProperty dimension ? ResourceLocation.tryParse(dimension.data()) : null;
-        if (position == null || dimensionId == null) return GraveOutcome.PROCEED;
+        if (position == null || dimensionId == null) return GraveOutcome.note(null, List.of());
         long gameTime = info.getProperty(DeathInfo.GAME_TIME_KEY).orElse(null) instanceof GameTimeProperty time ? time.ticks() : -1;
 
         var match = GraveLink.find(target.server, target.getUUID(), ResourceKey.create(Registries.DIMENSION, dimensionId), position, gameTime);
+        var known = match.graveId() == null ? null : GraveLink.kept(target.server, match.graveId());
+        // the player has what they kept; adding a second copy of it must not happen unnoticed
+        if (add && !force && known == null && !info.isSnapshot() && match.state() != GraveLink.State.UNAVAILABLE && match.state() != GraveLink.State.CLAIMED) {
+            return GraveOutcome.refuse(DeathsHelperText.translatable("deathshelper_ld.command.kept_unknown"));
+        }
+        var registries = target.server.registryAccess();
+        var kept = known == null ? List.<ItemStack>of() : known.stream().map(stack -> StackPool.asSaved(stack, registries)).toList();
         return switch (match.state()) {
-            case UNAVAILABLE, NONE, DESTROYED -> GraveOutcome.PROCEED;
+            case UNAVAILABLE, NONE, DESTROYED -> GraveOutcome.note(null, kept);
             case CLAIMED -> force
-                    ? GraveOutcome.note(DeathsHelperText.translatable("deathshelper_ld.command.grave_claimed_forced"))
+                    ? GraveOutcome.note(DeathsHelperText.translatable("deathshelper_ld.command.grave_claimed_forced"), kept)
                     : GraveOutcome.refuse(DeathsHelperText.translatable("deathshelper_ld.command.grave_claimed"));
-            case UNCLAIMED -> emptyGrave(match, position, info, target, staffName);
+            case UNCLAIMED -> emptyGrave(match, position, info, target, kept, staffName);
         };
     }
 
-    private static GraveOutcome emptyGrave(GraveLink.Match match, BlockPos position, DeathInfo info, ServerPlayer target, String staffName) {
-        var contents = match.graveId() == null ? null : GraveLink.contents(match.graveId());
+    private static GraveOutcome emptyGrave(GraveLink.Match match, BlockPos position, DeathInfo info, ServerPlayer target, List<ItemStack> kept, String staffName) {
+        var contents = match.graveId() == null ? null : GraveLink.contents(target.server, match.graveId());
         // not even with force: emptying it could delete items nobody has seen; the player can still open it
         if (contents == null) return GraveOutcome.refuse(DeathsHelperText.translatable("deathshelper_ld.command.grave_unreadable"));
 
         var registries = target.server.registryAccess();
-        var handover = GraveContents.missing(contents, GraveContents.returnedBy(info.copy(registries, registries)), registries);
+        // what was kept is in the entry but was never in the grave: it doesn't make up for an equal stack in there
+        var keptPool = new StackPool(kept);
+        var returned = GraveContents.returnedBy(info.copy(registries, registries)).stream().map(keptPool::without).toList();
+        var handover = GraveContents.missing(contents, returned, registries);
         if (!GraveLink.consumeForRestore(target.server, match.graveId(), staffName)) {
             return GraveOutcome.refuse(DeathsHelperText.translatable("deathshelper_ld.command.grave_busy"));
         }
 
         var where = describe(match.gravePos() != null ? match.gravePos() : position);
         var name = target.getName().getString();
-        if (handover.isEmpty()) return GraveOutcome.note(DeathsHelperText.translatable("deathshelper_ld.command.grave_emptied", name, where));
+        if (handover.isEmpty()) return GraveOutcome.note(DeathsHelperText.translatable("deathshelper_ld.command.grave_emptied", name, where), kept);
         DeathsHelperLd.LOGGER.info("The grave of {} at {} held items that are not in the log entry, giving them to the player: {}", name, where, handover);
-        return new GraveOutcome(null, DeathsHelperText.translatable("deathshelper_ld.command.grave_emptied_more", name, where, handover.size()), handover);
+        return new GraveOutcome(null, DeathsHelperText.translatable("deathshelper_ld.command.grave_emptied_more", name, where, handover.size()), handover, kept);
     }
 
     private static String describe(BlockPos pos) {
@@ -446,9 +497,11 @@ public final class DeathsHelperLdServer {
      * marks it as restored by {@code by}. First the target's current inventory, XP and accessories are logged as a
      * snapshot entry (audit M1: a restore replaces them), so a mistaken restore can be undone by restoring the snapshot.
      *
+     * @param add  on top of what the target carries, instead of replacing it
+     * @param staff who does it, null for the console
      * @return the snapshot's index, or -1 if none was taken, and how many stacks were dropped for want of a place
      */
-    private static Restored restore(DeathInfo info, int index, ServerPlayer target, String by, List<ItemStack> handover) {
+    private static Restored restore(DeathInfo info, int index, ServerPlayer target, @Nullable ServerPlayer staff, String by, GraveOutcome grave, boolean add, boolean force) {
         int snapshot = -1;
         if (storage != null) {
             try {
@@ -463,16 +516,33 @@ public final class DeathsHelperLdServer {
         var registries = target.server.registryAccess();
         int dropped = 0;
         try {
-            dropped = info.copy(registries, registries).restore(target);
+            var copy = info.copy(registries, registries);
+            dropped = add ? copy.add(target, new StackPool(grave.kept())) : copy.restore(target);
         } finally {
             // the grave they were in is already empty: they must reach the player even if a property fails to restore
-            dropped += ExtraItemsProperty.give(target, handover);
+            dropped += ExtraItemsProperty.give(target, grave.handover());
         }
         if (storage != null) storage.markRestored(info, target.getUUID(), by);
+
+        EdenLink.audit(target.server, staff, "deaths.restore", target.getUUID(), describe(info, index)
+                + (add ? "; added to their items" : "; replaced their items") + (force ? "; forced" : "")
+                + (snapshot >= 0 ? "; items before it: #" + snapshot : ""));
         return new Restored(snapshot, dropped);
     }
 
     private record Restored(int snapshot, int dropped) {}
+
+    private static void delete(MinecraftServer server, DeathInfo info, int index, UUID profile, @Nullable ServerPlayer staff, String by) {
+        if (storage == null) return;
+        storage.delete(info, profile, by);
+        EdenLink.audit(server, staff, "deaths.delete", profile, describe(info, index));
+    }
+
+    /** An entry for the staff log: "#3 (2026-12-24 18:04:11): Steve fell from a high place". */
+    private static String describe(DeathInfo info, int index) {
+        return "#" + index + " (" + info.getProperty(DeathInfo.TIME_OF_DEATH_KEY).map(DeathInfoProperty::toSearchableString).orElse("?") + "): "
+                + info.getProperty(DeathInfo.DEATH_MESSAGE_KEY).map(DeathInfoProperty::toSearchableString).orElse("");
+    }
 
     private static GameProfile getProfile(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         var profiles = GameProfileArgument.getGameProfiles(context, "player");
@@ -553,6 +623,7 @@ public final class DeathsHelperLdServer {
      */
     private static void requested(ServerPlayer player, String node, UUID profile, int index, int fingerprint, String action, Consumer<DeathInfo> then) {
         if (storage == null) return;
+        cleanUp();
         // audit L2: modified clients could otherwise spam requests (and the log)
         if (!hasPermission(player, node)) {
             if (LIMITER.shouldLog(player.getUUID())) DeathsHelperLd.LOGGER.warn("Received unauthorized {} request from {} (further ones are logged at most once a minute)", action, player.getName().getString());
@@ -595,8 +666,16 @@ public final class DeathsHelperLdServer {
     }
 
     public static void handleRestoreRequest(ServerPlayer player, DeathLogPackets.RestoreRequest request) {
-        requested(player, PERMISSION_RESTORE, request.profile(), request.index(), request.fingerprint(), "restore", info -> {
-            var target = player.server.getPlayerList().getPlayer(request.profile());
+        handleRestore(player, request.profile(), request.index(), request.fingerprint(), false);
+    }
+
+    public static void handleAddRequest(ServerPlayer player, DeathLogPackets.AddRequest request) {
+        handleRestore(player, request.profile(), request.index(), request.fingerprint(), true);
+    }
+
+    private static void handleRestore(ServerPlayer player, UUID profile, int index, int fingerprint, boolean add) {
+        requested(player, PERMISSION_RESTORE, profile, index, fingerprint, "restore", info -> {
+            var target = player.server.getPlayerList().getPlayer(profile);
             if (target == null) {
                 player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.target_offline"), ChatFormatting.RED));
                 return;
@@ -608,23 +687,23 @@ public final class DeathsHelperLdServer {
 
             if (info.isRestored()) {
                 // the GUI never forces: a repeat restore duplicates items, staff who really mean it use the command
-                player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.already_restored", request.index(), info.restoredMarker().orElse("")), ChatFormatting.RED));
+                player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.already_restored", index, info.restoredMarker().orElse("")), ChatFormatting.RED));
                 return;
             }
 
             // the GUI never forces either: a claimed grave means the player already has the items
-            var grave = settleGrave(info, target, false, player.getName().getString());
+            var grave = settleGrave(info, target, add, false, player.getName().getString());
             if (grave.refusal() != null) {
                 player.sendSystemMessage(prefixed(grave.refusal().copy(), ChatFormatting.RED));
                 return;
             }
             if (grave.note() != null) announce(player, grave.note());
 
-            var restored = restore(info, request.index(), target, player.getName().getString(), grave.handover());
+            var restored = restore(info, index, target, player, player.getName().getString(), grave, add, false);
             int snapshot = restored.snapshot();
             if (restored.dropped() > 0) player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.dropped", restored.dropped()), ChatFormatting.GOLD));
             if (grave.handover().isEmpty()) info.incompleteMarker().ifPresent(missing -> player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.incomplete", missing), ChatFormatting.GOLD)));
-            announce(player, DeathsHelperText.translatable("deathshelper_ld.command.restored", request.index(), target.getName().getString()));
+            announce(player, DeathsHelperText.translatable(restoredKey(add, false), index, target.getName().getString()));
             if (snapshot >= 0) player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.snapshot_taken", snapshot), ChatFormatting.GRAY));
         });
     }
@@ -632,7 +711,7 @@ public final class DeathsHelperLdServer {
     public static void handleDeletionRequest(ServerPlayer player, DeathLogPackets.DeletionRequest request) {
         requested(player, PERMISSION_DELETE, request.profile(), request.index(), request.fingerprint(), "delete", info -> {
             if (storage == null) return;
-            storage.delete(info, request.profile(), player.getName().getString());
+            delete(player.server, info, request.index(), request.profile(), player, player.getName().getString());
             var cache = player.server.getProfileCache();
             var name = cache == null ? request.profile().toString() : cache.get(request.profile()).map(GameProfile::getName).orElse(request.profile().toString());
             announce(player, DeathsHelperText.translatable("deathshelper_ld.command.deleted", request.index(), name));

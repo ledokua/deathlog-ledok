@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.7
+
+- **Servers delete death records older than 2 days for good**, including those in `deleted/`. The number of days is
+  `delete_deaths_after_days` in the new `config/deathshelper_ld-server.json`; `0` keeps everything. Copy
+  `<world>/deathshelper_ld/` before the first start with this version, or set the number first.
+- A restore can add the death's items and XP to what the player has now instead of replacing it: *Add* in the restore
+  dialog, `/deaths restore <player> <index> [<id>] add [force]`. Items that Graves_LD (1.0.7+)
+  let the player keep at the death are left out; with an older Graves_LD, adding needs `force`.
+- Weapons go back into Inventory_LD's weapon slots.
+- The item on the cursor at the death is recorded and restored. Graves_LD 1.0.7+ puts it into the grave; without that it falls
+  to the ground, and a restore makes a second one if somebody picked it up.
+- With Eden_LD, restores and deletions appear in its staff log.
+- Going back to 1.0.6: it reads the new entries, but restores weapons into the backpack, and forgets their slots in a log
+  it saves again.
+
 ## 1.0.6
 
 - Deaths record every stack the player carries, also those that other mods keep in places beyond Minecraft's 41

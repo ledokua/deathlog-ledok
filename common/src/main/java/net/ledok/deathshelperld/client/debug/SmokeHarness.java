@@ -126,7 +126,7 @@ public final class SmokeHarness {
                 if (tick < 10) return;
                 client.setScreen(null);
                 check("restore allowed for an operator", ClientDeathLogStorage.canRestore());
-                storage.restore(storage.getDeathInfoList().size() - 1);
+                storage.restore(storage.getDeathInfoList().size() - 1, false);
                 next();
             }
             case 9 -> {
@@ -205,7 +205,7 @@ public final class SmokeHarness {
                 var info = remote.getDeathInfoList().getLast();
                 check("complete entry fetched", !info.isPartial() && info.getPlayerItems().stream().anyMatch(stack -> stack.is(Items.DIAMOND_SWORD)));
                 screenshot(client, "deathshelper-smoke-remote.png");
-                remote.restore(remote.getDeathInfoList().size() - 1);
+                remote.restore(remote.getDeathInfoList().size() - 1, false);
                 next();
             }
             case 6 -> {
