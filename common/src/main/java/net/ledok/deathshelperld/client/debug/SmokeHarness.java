@@ -8,6 +8,7 @@ import net.ledok.deathshelperld.client.gui.DeathsHelperConfigScreen;
 import net.ledok.deathshelperld.client.gui.DeathLogScreen;
 import net.ledok.deathshelperld.death_info.DeathInfo;
 import net.ledok.deathshelperld.death_info.properties.MissingDeathInfoProperty;
+import net.ledok.deathshelperld.death_info.properties.StringProperty;
 import net.ledok.deathshelperld.platform.Platform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -124,12 +125,30 @@ public final class SmokeHarness {
             }
             case 8 -> {
                 if (tick < 10) return;
+                DeathsHelperLdClient.openOwnLog();
+                next();
+            }
+            case 9 -> {
+                if (tick < 20) return;
+                if (tick == 20) {
+                    // the dialog at its longest must still fit: restored before, and incomplete
+                    var info = storage.getDeathInfoList().getLast();
+                    info.markRestored("Moderator", "2026-12-25 15:00:00");
+                    info.setProperty(DeathInfo.INCOMPLETE_KEY, new StringProperty("deathshelper_ld.property.incomplete", "120x Diamond Block, 200x Cobblestone"));
+                    ((DeathLogScreen) client.screen).confirmRestore(storage.getDeathInfoList().size() - 1);
+                }
+                if (tick < 40) return;
+                screenshot(client, "deathshelper-smoke-restore.png");
+                next();
+            }
+            case 10 -> {
+                if (tick < 10) return;
                 client.setScreen(null);
                 check("restore allowed for an operator", ClientDeathLogStorage.canRestore());
                 storage.restore(storage.getDeathInfoList().size() - 1, false);
                 next();
             }
-            case 9 -> {
+            case 11 -> {
                 if (tick < 20) return;
                 var playerId = client.player.getUUID();
                 var player = server.getPlayerList().getPlayer(playerId);
@@ -143,6 +162,17 @@ public final class SmokeHarness {
                 var logged = storage.getDeathInfoList().getLast();
                 check("log unchanged by restore", logged.getPlayerItems().get(9).getCount() == 5);
                 check("entry survives a save/load round trip", roundTrips(logged, client));
+                storage.restore(storage.getDeathInfoList().size() - 1, true);
+                next();
+            }
+            case 12 -> {
+                if (tick < 20) return;
+                var player = server.getPlayerList().getPlayer(client.player.getUUID());
+                check("adding gives the items on top", player != null
+                        && player.getInventory().countItem(Items.DIAMOND_SWORD) == 2
+                        && player.getInventory().countItem(Items.GOLDEN_APPLE) == 10
+                        && player.getInventory().getItem(0).is(Items.DIAMOND_SWORD)
+                        && player.experienceLevel > 7);
                 finish(client);
             }
             default -> {}

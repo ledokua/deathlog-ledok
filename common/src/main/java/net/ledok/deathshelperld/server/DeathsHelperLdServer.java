@@ -337,7 +337,10 @@ public final class DeathsHelperLdServer {
         if (!Network.INSTANCE.canSendToPlayer(player, DeathLogPackets.OpenScreen.TYPE)) throw NO_CLIENT_MOD.create();
 
         return withLog(context, profile.getId(), infos -> {
-            if (!player.hasDisconnected()) Network.INSTANCE.sendToPlayer(player, openScreenPayload(player, profile, infos));
+            if (player.hasDisconnected()) return;
+            Network.INSTANCE.sendToPlayer(player, openScreenPayload(player, profile, infos));
+            // Eden_LD leaves views from its moderation screen to this version (it runs this command for them)
+            EdenLink.audit(player.server, player, "deaths.view", profile.getId(), profile.getName() + ", entries: " + infos.size());
         });
     }
 
@@ -373,7 +376,7 @@ public final class DeathsHelperLdServer {
         final var source = context.getSource();
         return withLog(context, targetProfile.getId(), deathInfoList -> {
             // looked up once the log is loaded: the player may have left or died meanwhile
-            final var targetPlayer = source.getServer().getPlayerList().getPlayer(targetProfile.getId());
+            final var targetPlayer = playerToRestore(source.getServer(), targetProfile.getId());
             if (targetPlayer == null) throw NO_PLAYER_FOR_PROFILE.create(targetProfile);
             // respawning without keepInventory throws the restored items away again
             if (targetPlayer.isDeadOrDying()) throw PLAYER_DEAD.create(targetProfile);
@@ -395,6 +398,12 @@ public final class DeathsHelperLdServer {
             source.sendSuccess(() -> DeathsHelperText.translatable(restoredKey(add, force), index, targetProfile.getName()), true);
             if (snapshot >= 0) source.sendSuccess(() -> DeathsHelperText.translatable("deathshelper_ld.command.snapshot_taken", snapshot), false);
         });
+    }
+
+    /** The online player, or null; also null for one who is just leaving, whose items would be lost with the old player object. */
+    private static @Nullable ServerPlayer playerToRestore(MinecraftServer server, UUID profile) {
+        var player = server.getPlayerList().getPlayer(profile);
+        return player == null || player.isRemoved() || player.hasDisconnected() ? null : player;
     }
 
     private static String restoredKey(boolean add, boolean force) {
@@ -675,7 +684,7 @@ public final class DeathsHelperLdServer {
 
     private static void handleRestore(ServerPlayer player, UUID profile, int index, int fingerprint, boolean add) {
         requested(player, PERMISSION_RESTORE, profile, index, fingerprint, "restore", info -> {
-            var target = player.server.getPlayerList().getPlayer(profile);
+            var target = playerToRestore(player.server, profile);
             if (target == null) {
                 player.sendSystemMessage(prefixed(DeathsHelperText.translatable("deathshelper_ld.command.target_offline"), ChatFormatting.RED));
                 return;

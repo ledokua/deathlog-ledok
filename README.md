@@ -116,7 +116,7 @@ ground when the player respawns, and a restore makes a second one if somebody pi
   away since respawning. A restore with `add` leaves them out. That needs Graves_LD 1.0.7+; with an older one, or if the
   grave no longer knows them, it is refused unless `force` is given, and then hands out everything.
 - **Inventory_LD** 0.2.0+ (optional, found at runtime): weapons go back into the weapon slots they were in.
-- **Eden_LD** 1.3.170+ (Fabric, optional, found at runtime): restores and deletions are written into its staff log.
+- **Eden_LD** 1.3.170+ (Fabric, optional, found at runtime): opened logs (`/deaths view`), restores and deletions are written into its staff log.
 - **Mod Menu** (Fabric): config button.
 - **fabric-permissions-api** / NeoForge PermissionAPI: per-node permissions.
 - Logs written by the Fabric and the NeoForge version are interchangeable.

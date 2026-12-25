@@ -11,7 +11,8 @@
 - Weapons go back into Inventory_LD's weapon slots.
 - The item on the cursor at the death is recorded and restored. Graves_LD 1.0.7+ puts it into the grave; without that it falls
   to the ground, and a restore makes a second one if somebody picked it up.
-- With Eden_LD, restores and deletions appear in its staff log.
+- The restore dialog is shorter and fits small screens in both languages; the old restore button is now called *Replace*.
+- With Eden_LD, opened logs (`/deaths view`), restores and deletions appear in its staff log.
 - Going back to 1.0.6: it reads the new entries, but restores weapons into the backpack, and forgets their slots in a log
   it saves again.
 

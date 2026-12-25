@@ -9,7 +9,7 @@ import java.lang.reflect.Method;
 import java.util.UUID;
 
 /**
- * Soft link to Eden_LD's staff log ({@code EdenModerationApi.audit}, 1.3.170+): who restored or deleted which death.
+ * Soft link to Eden_LD's staff log ({@code EdenModerationApi.audit}, 1.3.170+): who opened whose log, and restored or deleted which death.
  * Reflection, not a compile dependency; without Eden_LD nothing happens. Server thread only.
  */
 final class EdenLink {
@@ -35,7 +35,7 @@ final class EdenLink {
             resolved = true;
             try {
                 audit = Class.forName(apiClass).getMethod("audit", String.class, MinecraftServer.class, ServerPlayer.class, String.class, UUID.class, String.class);
-                DeathsHelperLd.LOGGER.info("Eden_LD found: restores and deletions go into its staff log");
+                DeathsHelperLd.LOGGER.info("Eden_LD found: views, restores and deletions go into its staff log");
             } catch (ClassNotFoundException e) {
                 // not installed
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {

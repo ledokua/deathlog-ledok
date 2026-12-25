@@ -100,7 +100,7 @@ singleplayer restore takes no snapshot.
 **Status: fixed in 1.0.4; the Eden_LD hook in 1.0.7.** GUI restores, deletes and grave notes are now broadcast to ops
 (and the server log) like the commands. Deleted entries (command and GUI) are appended to
 `<world>/deathshelper_ld/deleted/<uuid>.dat`, marked with who deleted them and when, instead of being lost. Since
-1.0.7 restores and deletions also go into Eden_LD's staff log (`EdenModerationApi.audit`), which outlives the records.
+1.0.7 opened logs, restores and deletions also go into Eden_LD's staff log (`EdenModerationApi.audit`), which outlives the records.
 
 - `DeathsHelperLdServer.java:336-338, 341-349` vs `:224, :235`
 - **Problem:**

@@ -377,13 +377,13 @@ public class DeathLogScreen extends CanvasScreen {
      * A restore hands out a second copy of items that are usually also in the grave, and replaces the target's current
      * inventory: ask first, like delete does.
      */
-    private void confirmRestore(int index) {
+    public void confirmRestore(int index) {
         var info = entry(index);
         if (info == null || restoreBlockedReason != null) return;
         int fingerprint = info.fingerprint();
 
         Theme t = canvas.theme();
-        float width = Math.min(280, canvas.width() - 20);
+        float width = Math.min(380, canvas.width() - 20);
         int textWidth = (int) (width - 20);
 
         Flex dialog = Flex.column().gap(6).padding(Insets.of(10));

@@ -25,12 +25,15 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Death record to disk and back into a real player: {@code ./gradlew :fabric:runGametest}, and with
- * {@code -PtestMods=<jar>,...} with Prisms_LD against its inventory with places behind Minecraft's 41. The extra-stack test
+ * {@code -PtestMods=<jar>,...} with Inventory_LD against its inventory with places behind Minecraft's 41. The extra-stack test
  * covers both: with such an inventory everything goes back in, without it the rest lies at the player.
  */
 public final class RestoreGameTests implements FabricGameTest {
 
-    private static final boolean PRISMS = FabricLoader.getInstance().isModLoaded("prisms_ld");
+    private static final boolean BACKPACK = FabricLoader.getInstance().isModLoaded("inventory_ld");
+
+    /** {@code GRAVES_KEEP=1}: Graves_LD's config (build/gametest/config/yigd.json) keeps slots 0-8 and 36-39, as on live. */
+    private static final boolean KEEPS = System.getenv("GRAVES_KEEP") != null;
 
     private static ServerPlayer player(GameTestHelper helper) {
         var player = helper.makeMockServerPlayerInLevel();
@@ -113,8 +116,8 @@ public final class RestoreGameTests implements FabricGameTest {
         for (int i = 0; i < 36; i++) inventory.setItem(i, sword(i));
         inventory.armor.set(3, new ItemStack(Items.IRON_HELMET));
         inventory.offhand.set(0, new ItemStack(Items.SHIELD));
-        if (PRISMS) for (int i = 41; i < 1000; i++) inventory.setItem(i, i % 2 == 0 ? sword(i) : new ItemStack(Items.COBBLESTONE, 64));
-        helper.assertTrue(inventory.getContainerSize() == (PRISMS ? 1000 : 41), "places: " + inventory.getContainerSize());
+        if (BACKPACK) for (int i = 41; i < 1000; i++) inventory.setItem(i, i % 2 == 0 ? sword(i) : new ItemStack(Items.COBBLESTONE, 64));
+        helper.assertTrue(inventory.getContainerSize() == (BACKPACK ? 1000 : 41), "places: " + inventory.getContainerSize());
         var before = contents(inventory);
 
         long start = System.nanoTime();
@@ -125,7 +128,7 @@ public final class RestoreGameTests implements FabricGameTest {
 
         readBack(helper, player, info -> {
             int extra = info.getProperty(ExtraItemsProperty.KEY).map(property -> ((ExtraItemsProperty) property).displayedItems().size()).orElse(0);
-            helper.assertTrue(extra == (PRISMS ? 959 : 0), "extra recorded: " + extra);
+            helper.assertTrue(extra == (BACKPACK ? 959 : 0), "extra recorded: " + extra);
             helper.assertTrue(info.restore(player) == 0, "nothing dropped");
             helper.assertTrue(contents(inventory).equals(before), "every item is back");
             player.tick();
@@ -151,7 +154,7 @@ public final class RestoreGameTests implements FabricGameTest {
 
         player.setGameMode(GameType.CREATIVE); // where Inventory.add deletes what does not fit
         int dropped = DeathInfo.decode(tag, registries).restore(player);
-        helper.assertTrue(dropped == (PRISMS ? 0 : 9), "dropped " + dropped);
+        helper.assertTrue(dropped == (BACKPACK ? 0 : 9), "dropped " + dropped);
 
         var found = contents(inventory);
         var items = player.serverLevel().getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(5), RestoreGameTests::hasOwnerAndStays);
@@ -201,6 +204,46 @@ public final class RestoreGameTests implements FabricGameTest {
                 .thenSucceed();
     }
 
+    /** The "Add" button's request, as the server gets it: only from staff, and only once per death. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
+    public void addFromTheScreen(GameTestHelper helper) throws ReflectiveOperationException {
+        if (FabricLoader.getInstance().isModLoaded("yigd")) {
+            helper.succeed(); // no grave for a death that never happened, see commandThatAdds
+            return;
+        }
+        var player = player(helper);
+        var inventory = player.getInventory();
+        fill(inventory, 5, 0);
+        var expected = contents(inventory);
+        startLog(helper);
+        log.store(Component.literal("test"), player);
+        inventory.clearContent();
+        inventory.setItem(3, new ItemStack(Items.DIRT, 5));
+        var held = contents(inventory);
+        count(expected, new ItemStack(Items.DIRT, 5));
+
+        var payload = new net.ledok.deathshelperld.network.DeathLogPackets.AddRequest[1];
+        log.withDeathInfoList(player.getUUID(), list -> payload[0] = new net.ledok.deathshelperld.network.DeathLogPackets.AddRequest(player.getUUID(), 0, list.get(0).fingerprint()));
+        var players = helper.getLevel().getServer().getPlayerList();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(payload[0] != null, "log read"))
+                .thenExecute(() -> DeathsHelperLdServer.handleAddRequest(player, payload[0]))
+                .thenExecuteAfter(3, () -> helper.assertTrue(contents(inventory).equals(held), "not without the permission"))
+                .thenExecute(() -> {
+                    // not op(): on a game test server that means level 0
+                    players.getOps().add(new net.minecraft.server.players.ServerOpListEntry(player.getGameProfile(), 4, false));
+                    DeathsHelperLdServer.handleAddRequest(player, payload[0]);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(contents(inventory).equals(expected), "both; " + difference(expected, contents(inventory))))
+                .thenExecute(() -> DeathsHelperLdServer.handleAddRequest(player, payload[0]))
+                .thenExecuteAfter(3, () -> {
+                    helper.assertTrue(contents(inventory).equals(expected), "a second one is refused");
+                    players.deop(player.getGameProfile());
+                    player.connection.disconnect(Component.literal("test done"));
+                })
+                .thenSucceed();
+    }
+
     /** Dies with Graves_LD, then gets the items added to what they picked up since: the grave is emptied, nothing doubled. */
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
     public void addAfterADeath(GameTestHelper helper) throws ReflectiveOperationException {
@@ -213,7 +256,7 @@ public final class RestoreGameTests implements FabricGameTest {
         player.moveTo(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1.5, 2, 1.5)));
         fill(player.getInventory(), 20, 0);
         var expected = contents(player.getInventory());
-        // 1.0.7+ can say what the player kept; and takes the cursor item; with an older version adding is refused
+        // 1.0.7+ can say what the player kept, and takes the cursor item; with an older version adding is refused
         boolean knowsKept = java.util.Arrays.stream(Class.forName("com.b1n_ry.yigd.api.GraveRestoreApi").getMethods()).anyMatch(method -> method.getName().equals("keptItems"));
         if (knowsKept) {
             player.containerMenu.setCarried(new ItemStack(Items.GOLD_INGOT, 7));
@@ -222,7 +265,14 @@ public final class RestoreGameTests implements FabricGameTest {
         player.kill();
         var alive = helper.getLevel().getServer().getPlayerList().respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
         alive.moveTo(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1.5, 2, 1.5)));
-        System.out.println("[restore-test] kept at the death: " + contents(alive.getInventory()));
+        helper.assertTrue(contents(alive.getInventory()).size() == (KEEPS ? 9 : 0), "kept at the death: " + contents(alive.getInventory()));
+        if (KEEPS && knowsKept) {
+            // used since the respawn: still the kept one, not to be given again
+            var worn = alive.getInventory().getItem(4);
+            expected.remove(worn.getItem() + " " + worn.getComponentsPatch().entrySet().stream().map(Object::toString).sorted().toList());
+            worn.setDamageValue(worn.getDamageValue() + 50);
+            count(expected, worn);
+        }
         alive.getInventory().setItem(30, new ItemStack(Items.DIRT, 5));
         var held = contents(alive.getInventory());
         if (!knowsKept) {
@@ -239,12 +289,44 @@ public final class RestoreGameTests implements FabricGameTest {
                 .thenSucceed();
     }
 
-    /** With Inventory_LD (0.2.0+, slots on in its config): the weapon of slot B comes back to slot B. */
+    /** Staff restore while the player is on the death screen: refused, so the respawn loses nothing, and it works afterwards. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
+    public void restoreWaitsForTheRespawn(GameTestHelper helper) throws ReflectiveOperationException {
+        startLog(helper);
+        var player = player(helper);
+        player.moveTo(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1.5, 2, 1.5)));
+        fill(player.getInventory(), 20, 0);
+        var died = contents(player.getInventory());
+        var server = helper.getLevel().getServer();
+        var alive = new ServerPlayer[1];
+        player.kill();
+        var carried = contents(player.getInventory());
+        helper.startSequence()
+                .thenExecute(() -> server.getCommands().performPrefixedCommand(staff(player), "deaths restore @p latest"))
+                .thenExecuteAfter(5, () -> {
+                    var reply = LAST_REPLY.get(player.getUUID());
+                    helper.assertTrue(reply != null && reply.contains("respawn first"), "refused because of the death screen, not: " + reply);
+                    helper.assertTrue(contents(player.getInventory()).equals(carried), "nothing given to the dead player");
+                    var restored = new boolean[1];
+                    log.withDeathInfoList(player.getUUID(), list -> restored[0] = list.getLast().isRestored() || list.getLast().isSnapshot());
+                    helper.assertFalse(restored[0], "not marked as restored");
+                    alive[0] = server.getPlayerList().respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+                    alive[0].moveTo(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1.5, 2, 1.5)));
+                    server.getCommands().performPrefixedCommand(staff(alive[0]), "deaths restore @p latest");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(contents(alive[0].getInventory()).equals(died), "everything, once; " + difference(died, contents(alive[0].getInventory()))))
+                .thenExecute(() -> alive[0].connection.disconnect(Component.literal("test done")))
+                .thenSucceed();
+    }
+
+    /** With Inventory_LD 0.2.0+: the weapon of slot B comes back to slot B; without slots by then, into the backpack. */
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
     public void weaponSlots(GameTestHelper helper) throws ReflectiveOperationException {
-        java.lang.reflect.Method slotsOn;
+        java.lang.reflect.Method turn;
         try {
-            slotsOn = Class.forName("net.ledok.inventory_ld.api.InventoryApi").getMethod("weaponSlots", net.minecraft.world.entity.player.Player.class);
+            // a mock player's client doesn't know the slots, so Inventory_LD never gives it any (and takes them away again
+            // within ticks): turned on by hand, and each step done within one tick
+            turn = Class.forName("net.ledok.inventory_ld.core.WeaponSlots").getMethod("on", Inventory.class, boolean.class);
         } catch (ClassNotFoundException e) {
             System.out.println("[restore-test] no weapon slots, test skipped");
             helper.succeed();
@@ -253,27 +335,31 @@ public final class RestoreGameTests implements FabricGameTest {
         var player = player(helper);
         var inventory = player.getInventory();
         startLog(helper);
-        var before = new TreeMap<String, Integer>();
+        turn.invoke(null, inventory, true);
+        inventory.setItem(42, new ItemStack(Items.IRON_SWORD));
+        inventory.setItem(43, new ItemStack(Items.COBBLESTONE, 5));
+        var before = contents(inventory);
+        log.store(Component.literal("test"), player);
+        inventory.clearContent();
+
+        var loaded = new boolean[1];
+        log.withDeathInfoList(player.getUUID(), list -> loaded[0] = true);
         var commands = helper.getLevel().getServer().getCommands();
         helper.startSequence()
-                // off until the player's first server tick
-                .thenWaitUntil(() -> {
+                .thenWaitUntil(() -> helper.assertTrue(loaded[0], "log read"))
+                .thenExecute(() -> {
                     try {
-                        helper.assertTrue((boolean) slotsOn.invoke(null, player), "the player has weapon slots");
+                        turn.invoke(null, inventory, true);
+                        commands.performPrefixedCommand(staff(player), "deaths restore @p 0");
+                        helper.assertTrue(contents(inventory).equals(before), "everything once; " + difference(before, contents(inventory)));
+                        helper.assertTrue(inventory.getItem(41).isEmpty() && inventory.getItem(42).is(Items.IRON_SWORD), "slot B: " + inventory.getItem(42));
+                        turn.invoke(null, inventory, false);
+                        commands.performPrefixedCommand(staff(player), "deaths restore @p 0 force");
+                        helper.assertTrue(contents(inventory).equals(before) && inventory.getContainerSize() == 43, "without slots, in the backpack: " + contents(inventory));
                     } catch (ReflectiveOperationException e) {
                         throw new IllegalStateException(e);
                     }
                 })
-                .thenExecute(() -> {
-                    inventory.setItem(42, new ItemStack(Items.IRON_SWORD));
-                    inventory.setItem(43, new ItemStack(Items.COBBLESTONE, 5));
-                    before.putAll(contents(inventory));
-                    log.store(Component.literal("test"), player);
-                    inventory.clearContent();
-                    commands.performPrefixedCommand(staff(player), "deaths restore @p 0 force");
-                })
-                .thenWaitUntil(() -> helper.assertTrue(contents(inventory).equals(before), "everything once; " + difference(before, contents(inventory))))
-                .thenExecuteAfter(5, () -> helper.assertTrue(inventory.getItem(41).isEmpty() && inventory.getItem(42).is(Items.IRON_SWORD), "still in slot B some ticks later: " + inventory.getItem(42)))
                 .thenExecute(() -> player.connection.disconnect(Component.literal("test done")))
                 .thenSucceed();
     }
@@ -286,7 +372,7 @@ public final class RestoreGameTests implements FabricGameTest {
     public void commandOverAFullInventory(GameTestHelper helper) throws ReflectiveOperationException {
         var player = player(helper);
         var inventory = player.getInventory();
-        int places = PRISMS ? 341 : 36;
+        int places = BACKPACK ? 341 : 36;
         fill(inventory, places, 0);
         var died = contents(inventory);
 
@@ -326,10 +412,14 @@ public final class RestoreGameTests implements FabricGameTest {
         field.set(null, log);
     }
 
+    /** What a command run as {@link #staff} said last, by player: tests run at the same time. */
+    private static final Map<java.util.UUID, String> LAST_REPLY = new java.util.HashMap<>();
+
     private static CommandSourceStack staff(ServerPlayer player) {
         return player.createCommandSourceStack().withPermission(4).withSource(new CommandSource() {
             @Override
             public void sendSystemMessage(Component message) {
+                LAST_REPLY.put(player.getUUID(), message.getString());
                 System.out.println("[restore-test] " + message.getString());
             }
 
@@ -370,14 +460,14 @@ public final class RestoreGameTests implements FabricGameTest {
         startLog(helper);
         var player = player(helper);
         player.moveTo(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1.5, 2, 1.5)));
-        fill(player.getInventory(), PRISMS ? 341 : 36, 0);
+        fill(player.getInventory(), BACKPACK ? 341 : 36, 0);
         player.getInventory().offhand.set(0, new ItemStack(Items.SHIELD));
         var died = contents(player.getInventory());
 
         player.kill();
-        helper.assertTrue(player.isDeadOrDying() && contents(player.getInventory()).isEmpty(), "died, everything went into the grave");
+        helper.assertTrue(player.isDeadOrDying() && (KEEPS || contents(player.getInventory()).isEmpty()), "died, everything went into the grave");
         var alive = helper.getLevel().getServer().getPlayerList().respawn(player, false, net.minecraft.world.entity.Entity.RemovalReason.KILLED);
-        helper.assertTrue(contents(alive.getInventory()).isEmpty(), "respawned with nothing");
+        helper.assertTrue(contents(alive.getInventory()).size() == (KEEPS ? 9 : 0), "respawned with what is kept: " + contents(alive.getInventory()));
         // away from the spawn point, where players of other tests stand: the command takes the nearest player
         alive.moveTo(helper.absoluteVec(new net.minecraft.world.phys.Vec3(1.5, 2, 1.5)));
 
@@ -388,7 +478,7 @@ public final class RestoreGameTests implements FabricGameTest {
                 var tag = list.get(0).encode(registries);
                 var properties = tag.getCompound("properties");
                 properties.remove(ExtraItemsProperty.KEY);
-                properties.getCompound(DeathInfo.INVENTORY_KEY).getList("items", net.minecraft.nbt.Tag.TAG_COMPOUND).set(7, new net.minecraft.nbt.CompoundTag());
+                properties.getCompound(DeathInfo.INVENTORY_KEY).getList("items", net.minecraft.nbt.Tag.TAG_COMPOUND).set(20, new net.minecraft.nbt.CompoundTag());
                 list.set(0, DeathInfo.decode(tag, registries));
             }
             ready[0] = true;
@@ -401,7 +491,7 @@ public final class RestoreGameTests implements FabricGameTest {
                 .thenWaitUntil(() -> helper.assertTrue(contents(alive.getInventory()).equals(died), "every item, once; " + difference(died, contents(alive.getInventory()))))
                 .thenExecuteAfter(5, () -> helper.assertTrue(contents(alive.getInventory()).equals(died), "still, some ticks later"))
                 .thenExecute(() -> commands.performPrefixedCommand(staff(alive), "deaths restore @p 0 force"))
-                .thenExecuteAfter(2, () -> helper.assertTrue(contents(alive.getInventory()).size() == died.size() - (poorerEntry ? (PRISMS ? 301 : 1) : 0), "the grave is empty: a forced repeat has only the entry's items"))
+                .thenExecuteAfter(2, () -> helper.assertTrue(contents(alive.getInventory()).size() == died.size() - (poorerEntry ? (BACKPACK ? 301 : 1) : 0), "the grave is empty: a forced repeat has only the entry's items"))
                 .thenExecute(() -> alive.connection.disconnect(Component.literal("test done")))
                 .thenSucceed();
     }
